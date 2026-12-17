@@ -5,28 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ONE.A Workflow</title>
 <meta name="theme-color" content="#111111">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
+<script src="i18n.js"></script>
 </head>
 <body>
-<div id="demoBanner" class="demo-banner hidden">DEMO MODE — စမ်းသပ်ကြည့်ဖို့ပဲ၊ real team data မဟုတ်ပါ (localStorage)</div>
+<div id="demoBanner" class="demo-banner hidden" data-i18n="demo_banner">DEMO MODE</div>
 
 <!-- LOGIN -->
 <section id="loginView" class="login-wrap">
+  <div class="login-lang lang-toggle" role="group" aria-label="Language">
+    <button type="button" data-lang="en">EN</button><button type="button" data-lang="my">မြန်မာ</button>
+  </div>
   <div class="login-card">
-    <div class="logo-mark">1</div>
+    <div class="logo-mark" aria-hidden="true">1</div>
     <h1>ONE.A <span>Workflow</span></h1>
-    <p class="muted">Agency team workspace — အလုပ်ဝင် / task / chat / games</p>
+    <p class="muted" data-i18n="app_subtitle">Agency team workspace</p>
     <div id="realLogin">
-      <label>Email<input id="loginEmail" type="email" autocomplete="email" placeholder="you@oneagencymm.com"></label>
-      <label>Password<input id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••"></label>
-      <button id="loginBtn" class="btn primary big">Login ဝင်မယ်</button>
+      <label><span data-i18n="email">Email</span><input id="loginEmail" type="email" autocomplete="email" placeholder="you@oneagencymm.com"></label>
+      <label><span data-i18n="password">Password</span><input id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••"></label>
+      <button id="loginBtn" class="btn primary big" data-i18n="login">Log in</button>
       <p id="loginError" class="error"></p>
-      <p class="muted small">Account မရှိသေးရင် Owner / HR ကို ပြောပါ။ Self sign-up ပိတ်ထားပါတယ်။</p>
+      <p class="muted small" data-i18n="no_account">No account yet?</p>
     </div>
     <div id="demoLogin" class="hidden">
-      <p class="muted">Demo role တစ်ခုရွေးပြီး အကုန်စမ်းကြည့်ပါ:</p>
+      <p class="muted" data-i18n="demo_pick">Pick a demo role:</p>
       <div class="demo-roles" id="demoRoles"></div>
     </div>
   </div>
@@ -35,154 +42,212 @@
 <!-- APP -->
 <section id="appView" class="app hidden">
   <aside class="sidebar">
-    <div class="brand"><div class="logo-mark small">1</div><div><strong>ONE.A</strong><small>Workflow</small></div></div>
-    <nav id="mainNav">
-      <button data-view="dashboard" class="active">🏠 Dashboard</button>
-      <button data-view="tasks">🗂️ Tasks အလုပ်</button>
-      <button data-view="attendance">🕘 Check In/Out</button>
-      <button data-view="activity">📜 Activity</button>
-      <button data-view="chat">💬 Group Chat</button>
-      <button data-view="games">🎮 Games</button>
-      <button data-view="team" id="navTeam">👥 Team</button>
+    <div class="brand">
+      <div class="logo-mark small" aria-hidden="true">1</div>
+      <div class="brand-text"><strong>ONE.A</strong><small data-i18n="workspace">Workspace</small></div>
+    </div>
+    <nav id="mainNav" aria-label="Main">
+      <button data-view="dashboard" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span data-i18n="nav_dashboard">Dashboard</span></button>
+      <button data-view="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="5" height="13" rx="1.5"/></svg><span data-i18n="nav_tasks">Tasks</span></button>
+      <button data-view="attendance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="nav_attendance">Check In / Out</span></button>
+      <button data-view="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span data-i18n="nav_activity">Activity</span></button>
+      <button data-view="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg><span data-i18n="nav_chat">Group Chat</span></button>
+      <button data-view="games"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 11v4M5 13h4"/><circle cx="16" cy="11.5" r=".6" fill="currentColor"/><circle cx="18.5" cy="14" r=".6" fill="currentColor"/></svg><span data-i18n="nav_games">Games Lounge</span></button>
+      <button data-view="team" id="navTeam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.8"/><path d="M17 15.2c2.4.3 4 1.9 4.6 4.8"/></svg><span data-i18n="nav_team">Team</span></button>
     </nav>
     <div class="side-user">
-      <div id="meName">—</div><div id="meRole" class="role-pill">—</div>
-      <button id="logoutBtn" class="btn ghost">Logout</button>
+      <div class="avatar" id="meAvatar" aria-hidden="true">1</div>
+      <div class="side-user-meta">
+        <div id="meName">—</div>
+        <div id="meRole" class="role-pill">—</div>
+      </div>
+      <button id="logoutBtn" class="btn ghost light" data-i18n="logout">Log out</button>
     </div>
   </aside>
 
-  <main class="main">
-    <!-- DASHBOARD -->
-    <div class="view" id="view-dashboard">
-      <h2>Dashboard</h2>
-      <div class="cards" id="dashCards"></div>
-      <div class="panel"><h3>ဒီနေ့ အခြေအနေ Today</h3><div id="dashToday"></div></div>
-      <div class="panel"><h3>နောက်ဆုံး Activity</h3><div id="dashActivity"></div></div>
-    </div>
-
-    <!-- TASKS -->
-    <div class="view hidden" id="view-tasks">
-      <div class="row between wrap"><h2>Tasks — Workflow Board</h2>
-        <button id="newTaskBtn" class="btn primary">+ Task အသစ် (Brief)</button></div>
-      <p class="muted small">Account Brief → Content → Graphic → Internal Review → Approve → Posted / Done</p>
-      <div class="row wrap gap">
-        <input id="taskSearch" placeholder="🔎 client / task ရှာ">
-        <select id="taskFilterMine"><option value="">အကုန် All</option><option value="mine">ကိုယ့်အလုပ် My tasks</option></select>
+  <div class="content">
+    <header class="topbar">
+      <div class="crumbs">
+        <span class="crumb-root">ONE.A</span>
+        <svg class="crumb-sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+        <strong id="pageTitle">Dashboard</strong>
       </div>
-      <div id="board" class="board"></div>
-    </div>
-
-    <!-- ATTENDANCE -->
-    <div class="view hidden" id="view-attendance">
-      <h2>Check In / Check Out</h2>
-      <div class="panel center">
-        <div id="clock" class="clock">--:--:--</div>
-        <div id="attStatus" class="muted">—</div>
-        <div id="geoStatus" class="geo-status muted">📍 Location မစစ်ရသေးပါ — Check-in က ရုံး location အတွင်းမှာမှ Active ဖြစ်ပါမယ်။</div>
-        <div class="row center gap wrap">
-          <button id="refreshGeoBtn" class="btn ghost">📍 Location စစ်မယ်</button>
-          <button id="checkInBtn" class="btn primary big" disabled>✅ Check In ဝင်မယ်</button>
-          <button id="checkOutBtn" class="btn dark big">🏁 Check Out ထွက်မယ်</button>
+      <div class="topbar-actions">
+        <label class="search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="globalSearch" data-i18n-ph="search_ph" placeholder="Search tasks, clients…">
+        </label>
+        <span id="demoBadgeTop" class="demo-badge hidden" data-i18n="demo_badge">Demo</span>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" data-lang="en">EN</button><button type="button" data-lang="my">မြန်မာ</button>
         </div>
-        <p class="muted small">Check-in: ရုံး radius အတွင်းမှာပဲ ရပါတယ်။ Check-out: client meeting ကနေ ပြန်ထွက်ရတာမျိုး ရှိနိုင်လို့ ဘယ်နေရာကမဆို ရပါတယ် — ဒါပေမဲ့ ရုံးအပြင်က check-out ဆိုရင် HR မြင်အောင် flag ပြထားပါမယ်။</p>
-        <p class="muted small">🔒 Privacy: location ကို check-in / check-out နှိပ်တဲ့ အချိန်မှာပဲ ဖတ်ပါတယ်။ အမြဲတမ်း tracking မလုပ်ပါ။</p>
+        <button id="logoutBtnTop" class="btn ghost top-logout" data-i18n="logout">Log out</button>
       </div>
-      <div class="panel hidden" id="officeSettingsPanel">
-        <h3>🏢 ရုံး Location သတ်မှတ်ရန် (Owner / HR)</h3>
-        <p class="muted small">ရုံးမှာ ကိုယ်တိုင်ရောက်နေချိန် "ဒီနေရာကို ရုံးအဖြစ် သတ်မှတ်မယ်" ကို နှိပ်တာ အတိကျဆုံးပါ။ Radius default 200m (အဆောက်အအုံအတွင်း GPS လွဲတတ်လို့)။</p>
-        <div class="row wrap gap">
-          <label class="grow">Latitude<input id="officeLat" type="number" step="any" placeholder="ဥပမာ 16.8xxxxx"></label>
-          <label class="grow">Longitude<input id="officeLng" type="number" step="any" placeholder="ဥပမာ 96.1xxxxx"></label>
-          <label class="grow">Radius (metres)<input id="officeRadius" type="number" min="20" max="5000" step="10" value="200"></label>
-        </div>
-        <div class="row wrap gap">
-          <button id="setOfficeHereBtn" class="btn dark">📍 ဒီနေရာကို ရုံးအဖြစ် သတ်မှတ်မယ်</button>
-          <button id="saveOfficeBtn" class="btn primary">Save သိမ်းမယ်</button>
-        </div>
-        <p id="officeSettingsStatus" class="muted small"></p>
-      </div>
-      <div class="panel"><h3 id="attListTitle">ဒီနေ့ မှတ်တမ်း</h3><div id="attList"></div></div>
-    </div>
+    </header>
 
-    <!-- ACTIVITY -->
-    <div class="view hidden" id="view-activity">
-      <h2>Activity View</h2>
-      <div class="row wrap gap">
-        <select id="actPerson"><option value="">လူ အကုန်</option></select>
-        <input id="actClient" placeholder="Client name">
-        <input id="actDate" type="date">
-        <button id="actClear" class="btn ghost">Clear</button>
-      </div>
-      <div class="panel"><div id="activityList"></div></div>
-    </div>
-
-    <!-- CHAT -->
-    <div class="view hidden" id="view-chat">
-      <h2>Group Chat</h2>
-      <div class="chat-layout">
-        <div class="panel channels">
-          <div id="channelList"></div>
-          <button id="newChannelBtn" class="btn ghost">+ Client channel</button>
+    <main class="main">
+      <!-- DASHBOARD -->
+      <div class="view" id="view-dashboard">
+        <div class="cards" id="dashCards"></div>
+        <div class="dash-grid">
+          <div class="panel"><h3 data-i18n="dash_today">Today</h3><div id="dashToday"></div>
+            <h3 class="panel-sub" data-i18n="quick_actions">Quick actions</h3>
+            <div class="quick-actions">
+              <button class="btn primary" data-goto="tasks" data-i18n="qa_new_task">New task</button>
+              <button class="btn dark" data-goto="attendance" data-i18n="qa_checkin">Check in / out</button>
+              <button class="btn ghost" data-goto="chat" data-i18n="qa_chat">Group chat</button>
+              <button class="btn ghost" data-goto="games" data-i18n="qa_games">Games</button>
+            </div>
+          </div>
+          <div class="panel"><h3 data-i18n="dash_recent">Recent activity</h3><div id="dashActivity"></div></div>
         </div>
-        <div class="panel chat-main">
-          <h3 id="chatTitle">#general</h3>
-          <div id="messages" class="messages"></div>
-          <div class="row gap">
-            <input id="msgInput" placeholder="Message ရေးပါ… (Enter = ပို့)" class="grow">
-            <button id="sendMsgBtn" class="btn primary">ပို့မယ်</button>
+      </div>
+
+      <!-- TASKS -->
+      <div class="view hidden" id="view-tasks">
+        <div class="row between wrap"><h2 data-i18n="tasks_title">Tasks</h2>
+          <button id="newTaskBtn" class="btn primary" data-i18n="new_task">+ New task</button></div>
+        <p class="muted small" data-i18n="tasks_flow">Brief → Done</p>
+        <div class="row wrap gap toolbar">
+          <input id="taskSearch" data-i18n-ph="task_search_ph" placeholder="Search">
+          <select id="taskFilterMine"><option value="" data-i18n="filter_all">All</option><option value="mine" data-i18n="filter_mine">My tasks</option></select>
+        </div>
+        <div id="board" class="board"></div>
+      </div>
+
+      <!-- ATTENDANCE -->
+      <div class="view hidden" id="view-attendance">
+        <h2 data-i18n="att_title">Check In / Check Out</h2>
+        <div class="panel center att-panel">
+          <div id="clock" class="clock">--:--:--</div>
+          <div id="attStatus" class="muted">—</div>
+          <div id="geoStatus" class="geo-status muted"></div>
+          <div class="row center gap wrap">
+            <button id="refreshGeoBtn" class="btn ghost" data-i18n="geo_check">Check location</button>
+            <button id="checkInBtn" class="btn primary big" disabled data-i18n="check_in">Check In</button>
+            <button id="checkOutBtn" class="btn dark big" data-i18n="check_out">Check Out</button>
+          </div>
+          <p class="muted small" data-i18n="att_policy"></p>
+          <p class="muted small" data-i18n="att_privacy"></p>
+        </div>
+        <div class="panel hidden" id="officeSettingsPanel">
+          <h3 data-i18n="office_title">Office location</h3>
+          <p class="muted small" data-i18n="office_hint"></p>
+          <div class="row wrap gap">
+            <label class="grow"><span data-i18n="latitude">Latitude</span><input id="officeLat" type="number" step="any" placeholder="16.8xxxxx"></label>
+            <label class="grow"><span data-i18n="longitude">Longitude</span><input id="officeLng" type="number" step="any" placeholder="96.1xxxxx"></label>
+            <label class="grow"><span data-i18n="radius_m">Radius</span><input id="officeRadius" type="number" min="20" max="5000" step="10" value="200"></label>
+          </div>
+          <div class="row wrap gap">
+            <button id="setOfficeHereBtn" class="btn dark" data-i18n="set_office_here">Set office here</button>
+            <button id="saveOfficeBtn" class="btn primary" data-i18n="save">Save</button>
+          </div>
+          <p id="officeSettingsStatus" class="muted small"></p>
+        </div>
+        <div class="panel table-wrap"><h3 id="attListTitle"></h3><div id="attList"></div></div>
+      </div>
+
+      <!-- ACTIVITY -->
+      <div class="view hidden" id="view-activity">
+        <h2 data-i18n="activity_title">Activity View</h2>
+        <div class="row wrap gap toolbar">
+          <select id="actPerson"><option value=""></option></select>
+          <input id="actClient" data-i18n-ph="act_client_ph" placeholder="Client name">
+          <input id="actDate" type="date">
+          <button id="actClear" class="btn ghost" data-i18n="clear">Clear</button>
+        </div>
+        <div class="panel"><div id="activityList"></div></div>
+      </div>
+
+      <!-- CHAT -->
+      <div class="view hidden" id="view-chat">
+        <h2 data-i18n="chat_title">Group Chat</h2>
+        <div class="chat-layout">
+          <div class="panel channels">
+            <div id="channelList"></div>
+            <button id="newChannelBtn" class="btn ghost" data-i18n="new_channel">+ Client channel</button>
+          </div>
+          <div class="panel chat-main">
+            <h3 id="chatTitle">#general</h3>
+            <div id="messages" class="messages"></div>
+            <div class="row gap chat-compose">
+              <input id="msgInput" data-i18n-ph="msg_ph" placeholder="Message…" class="grow">
+              <button id="sendMsgBtn" class="btn primary" data-i18n="send">Send</button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- GAMES -->
-    <div class="view hidden" id="view-games">
-      <h2>Games — အနားယူချိန် 🎮</h2>
-      <div class="row wrap gap" id="gameTabs">
-        <button data-game="chess" class="btn dark">♟️ Chess</button>
-        <button data-game="uno" class="btn dark">🃏 UNO</button>
-        <button data-game="shan" class="btn dark">🎴 Shan Koe Mee ရှမ်းကိုးမီး</button>
+      <!-- GAMES -->
+      <div class="view hidden" id="view-games">
+        <h2 data-i18n="games_title">Games Lounge</h2>
+        <p class="muted" data-i18n="games_sub"></p>
+        <div class="game-cards">
+          <button class="game-card" data-game-card="chess">
+            <span class="game-glyph" aria-hidden="true">♞</span>
+            <strong data-i18n="game_chess">Chess</strong>
+            <span class="muted small" data-i18n="game_chess_desc"></span>
+            <span class="game-play" data-i18n="play">Play</span>
+          </button>
+          <button class="game-card" data-game-card="uno">
+            <span class="game-glyph uno-glyph" aria-hidden="true">UNO</span>
+            <strong data-i18n="game_uno">UNO</strong>
+            <span class="muted small" data-i18n="game_uno_desc"></span>
+            <span class="game-play" data-i18n="play">Play</span>
+          </button>
+          <button class="game-card" data-game-card="shan">
+            <span class="game-glyph" aria-hidden="true">9♠</span>
+            <strong data-i18n="game_shan">Shan Koe Mee</strong>
+            <span class="muted small" data-i18n="game_shan_desc"></span>
+            <span class="game-play" data-i18n="play">Play</span>
+          </button>
+        </div>
+        <div class="row wrap gap hidden" id="gameTabs">
+          <button data-game="chess" class="btn dark">Chess</button>
+          <button data-game="uno" class="btn dark">UNO</button>
+          <button data-game="shan" class="btn dark">Shan Koe Mee</button>
+        </div>
+        <div id="gameArea" class="panel"></div>
+        <div class="panel"><h3 data-i18n="scores_title">Game Scores</h3><div id="scoreList"></div></div>
       </div>
-      <div id="gameArea" class="panel"></div>
-      <div class="panel"><h3>🏆 Game Scores</h3><div id="scoreList"></div></div>
-    </div>
 
-    <!-- TEAM -->
-    <div class="view hidden" id="view-team">
-      <h2>Team — Staff & Roles</h2>
-      <p class="muted small">Real mode: Owner က Supabase Auth မှာ user အရင်ဆောက်ပြီး ဒီမှာ role သတ်မှတ်ပါ (README ကြည့်ပါ)။</p>
-      <div class="panel"><div id="teamList"></div></div>
-    </div>
-  </main>
+      <!-- TEAM -->
+      <div class="view hidden" id="view-team">
+        <h2 data-i18n="team_title">Team</h2>
+        <p class="muted small" data-i18n="team_hint"></p>
+        <div class="panel table-wrap"><div id="teamList"></div></div>
+      </div>
+    </main>
+  </div>
 </section>
 
 <!-- TASK MODAL -->
 <div id="taskModal" class="modal hidden">
   <div class="modal-card">
-    <div class="row between"><h3 id="taskModalTitle">Task</h3><button class="btn ghost" data-close>✕</button></div>
-    <label>Title<input id="tTitle" placeholder="ဥပမာ: Christmas static post"></label>
-    <label>Client<input id="tClient" placeholder="Client name"></label>
-    <label>Brief / Direction<textarea id="tBrief" rows="3"></textarea></label>
+    <div class="row between"><h3 id="taskModalTitle">Task</h3><button class="btn ghost icon-btn" data-close aria-label="Close">✕</button></div>
+    <label><span data-i18n="f_title">Title</span><input id="tTitle" data-i18n-ph="f_title_ph"></label>
+    <label><span data-i18n="f_client">Client</span><input id="tClient" data-i18n-ph="f_client_ph"></label>
+    <label><span data-i18n="f_brief">Brief</span><textarea id="tBrief" rows="3"></textarea></label>
     <div class="row wrap gap">
-      <label class="grow">Status<select id="tStatus"></select></label>
-      <label class="grow">Priority<select id="tPriority">
-        <option value="low">Low</option><option value="normal" selected>Normal</option>
-        <option value="high">High</option><option value="urgent">Urgent 🔥</option></select></label>
+      <label class="grow"><span data-i18n="f_status">Status</span><select id="tStatus"></select></label>
+      <label class="grow"><span data-i18n="f_priority">Priority</span><select id="tPriority">
+        <option value="low"></option><option value="normal" selected></option>
+        <option value="high"></option><option value="urgent"></option></select></label>
     </div>
     <div class="row wrap gap">
-      <label class="grow">Assignee တာဝန်ခံ<select id="tAssignee"></select></label>
-      <label class="grow">Deadline<input id="tDeadline" type="datetime-local"></label>
+      <label class="grow"><span data-i18n="f_assignee">Assignee</span><select id="tAssignee"></select></label>
+      <label class="grow"><span data-i18n="f_deadline">Deadline</span><input id="tDeadline" type="datetime-local"></label>
     </div>
-    <label>Drive / Attachment link<input id="tLink" placeholder="https://drive.google.com/…"></label>
+    <label><span data-i18n="f_link">Link</span><input id="tLink" placeholder="https://drive.google.com/…"></label>
     <div class="row gap wrap">
-      <button id="saveTaskBtn" class="btn primary">Save သိမ်းမယ်</button>
-      <button id="revisionBtn" class="btn ghost">↩ Revision တောင်းမယ်</button>
-      <button id="deleteTaskBtn" class="btn danger">Delete</button>
+      <button id="saveTaskBtn" class="btn primary" data-i18n="save">Save</button>
+      <button id="revisionBtn" class="btn ghost" data-i18n="revision_btn">Revision</button>
+      <button id="deleteTaskBtn" class="btn danger" data-i18n="delete">Delete</button>
     </div>
     <hr>
-    <h4>Comments</h4><div id="taskComments"></div>
-    <div class="row gap"><input id="commentInput" class="grow" placeholder="Comment ရေးပါ…">
-      <button id="addCommentBtn" class="btn dark">ထည့်မယ်</button></div>
+    <h4 data-i18n="comments">Comments</h4><div id="taskComments"></div>
+    <div class="row gap"><input id="commentInput" class="grow" data-i18n-ph="comment_ph">
+      <button id="addCommentBtn" class="btn dark" data-i18n="add">Add</button></div>
   </div>
 </div>
 

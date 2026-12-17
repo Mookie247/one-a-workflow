@@ -2,6 +2,7 @@
    Pure logic is exported for node tests; UI renders into a container element. */
 (function () {
 "use strict";
+const t=(k,v)=>window.t?window.t(k,v):k;
 const shuffle = a => { for (let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; };
 
 /* ================= CHESS ================= */
@@ -102,21 +103,21 @@ function chessBotMove(st){
 }
 function renderChess(el,onScore){
   let st=chessInit(),sel=-1,over=false;
-  el.innerHTML=`<h3>♟️ Chess — မင်း အဖြူ (White) vs Bot အမည်း</h3>
-    <p class="muted small">အကွက်ကို နှိပ်ပြီး ရွှေ့ပါ။ Promotion = Queen အလိုအလျောက်။</p>
+  el.innerHTML=`<h3>${t("chess_title")}</h3>
+    <p class="muted small">${t("chess_hint")}</p>
     <div id="chessMsg"></div><div class="chess" id="chessBoard"></div>
-    <button class="btn dark" id="chessReset">အသစ်ပြန်စ</button>`;
+    <button class="btn dark" id="chessReset">${t("new_game")}</button>`;
   const board=el.querySelector("#chessBoard"),msg=el.querySelector("#chessMsg");
   function status(){
     const moves=legalMoves(st,st.turn);
     const k=st.bd.findIndex(q=>q&&q.t==="k"&&q.c===st.turn);
     const check=attacked(st.bd,k,st.turn==="w"?"b":"w");
     if(!moves.length){over=true;
-      if(check){const win=st.turn==="b";msg.innerHTML=win?"🏆 Checkmate — မင်းနိုင်ပြီ!":"💀 Checkmate — Bot နိုင်သွားပြီ";
+      if(check){const win=st.turn==="b";msg.textContent=win?t("chess_mate_win"):t("chess_mate_lose");
         onScore&&onScore("chess",win?"win":"lose",win?100:0);}
-      else msg.textContent="🤝 Stalemate — သရေ";
+      else msg.textContent=t("chess_stalemate");
       return;}
-    msg.textContent=(st.turn==="w"?"မင်းအလှည့်":"Bot စဉ်းစားနေတယ်…")+(check?" — Check! ⚠️":"");
+    msg.textContent=(st.turn==="w"?t("chess_your_turn"):t("chess_bot"))+(check?" — "+t("chess_check"):"");
   }
   function draw(){
     const hints=sel>=0?legalMoves(st,"w").filter(m=>m.from===sel).map(m=>m.to):[];
@@ -166,7 +167,7 @@ function renderUno(el,onScore){
     const card=hands[p].splice(cardIdx,1)[0]; discard.push(card);
     color=card.c==="wild"?(chosenColor||UNO_COLORS[Math.floor(Math.random()*4)]):card.c;
     if(!hands[p].length){over=true;draw();
-      el.querySelector("#unoMsg").textContent=p===0?"🏆 UNO — မင်းနိုင်ပြီ!":"💀 Bot "+p+" နိုင်သွားပြီ";
+      el.querySelector("#unoMsg").textContent=p===0?t("uno_win"):t("uno_lose",{n:p});
       onScore&&onScore("uno",p===0?"win":"lose",p===0?100:0);return;}
     let skip=1;
     if(card.v==="reverse"){dir*=-1;skip=1;}
@@ -185,16 +186,16 @@ function renderUno(el,onScore){
     },650);
   }
   function draw(){
-    el.innerHTML=`<h3>🃏 UNO — မင်း vs Bot ၃ ယောက်</h3>
-      <div id="unoMsg">${over?"":turn===0?"မင်းအလှည့် — တူတဲ့ အရောင်/နံပါတ် ချပါ":"Bot "+turn+" အလှည့်…"}</div>
-      <p>အပေါ်ဆုံးကတ်: <span class="pcard uno uno-${color}" style="display:inline-flex;vertical-align:middle">${label(top())}</span>
-      &nbsp; လက်ရှိ အရောင်: <b>${color}</b></p>
-      <p class="muted">${[1,2,3].map(p=>"Bot "+p+": "+hands[p].length+" ကတ်").join(" · ")}</p>
+    el.innerHTML=`<h3>${t("uno_title")}</h3>
+      <div id="unoMsg">${over?"":turn===0?t("uno_your_turn"):t("uno_bot_turn",{n:turn})}</div>
+      <p>${t("uno_top")}: <span class="pcard uno uno-${color}" style="display:inline-flex;vertical-align:middle">${label(top())}</span>
+      &nbsp; ${t("uno_colour")}: <b>${color}</b></p>
+      <p class="muted">${[1,2,3].map(p=>"Bot "+p+": "+t("uno_cards",{n:hands[p].length})).join(" · ")}</p>
       <div class="hand">${hands[0].map((c,i)=>
         `<button class="pcard uno uno-${c.c}" data-i="${i}" ${turn!==0||over||!unoPlayable(c,top(),color)?"disabled":""}>${label(c)}</button>`).join("")}</div>
-      ${choosingColor!==null?`<p>အရောင်ရွေးပါ: ${UNO_COLORS.map(c=>`<button class="btn" data-color="${c}">${c}</button>`).join(" ")}</p>`:""}
-      <div class="row gap"><button class="btn dark" id="unoDraw" ${turn!==0||over?"disabled":""}>ကတ်ဆွဲမယ် Draw</button>
-      <button class="btn ghost" id="unoReset">အသစ်ပြန်စ</button></div>`;
+      ${choosingColor!==null?`<p>${t("uno_choose_colour")} ${UNO_COLORS.map(c=>`<button class="btn" data-color="${c}">${c}</button>`).join(" ")}</p>`:""}
+      <div class="row gap"><button class="btn dark" id="unoDraw" ${turn!==0||over?"disabled":""}>${t("uno_draw")}</button>
+      <button class="btn ghost" id="unoReset">${t("new_game")}</button></div>`;
     el.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{
       const i=+b.dataset.i;
       if(hands[0][i].c==="wild"){choosingColor=i;draw();}
@@ -231,24 +232,24 @@ function renderShan(el,onScore){
     bots=bots.map(h=>{while(handVal(h)<=5&&h.length<3)h.push(deck.pop());return h;});
     const pv=handVal(player);let delta=0;
     const lines=bots.map((h,i)=>{const bv=handVal(h);
-      if(pv>bv){delta+=10;return `Bot ${i+1}: ${bv} — မင်းနိုင် +10`;}
-      if(pv<bv){delta-=10;return `Bot ${i+1}: ${bv} — မင်းရှုံး −10`;}
-      return `Bot ${i+1}: ${bv} — သရေ`;});
+      if(pv>bv){delta+=10;return t("shan_bot_win",{n:i+1,v:bv});}
+      if(pv<bv){delta-=10;return t("shan_bot_lose",{n:i+1,v:bv});}
+      return t("shan_bot_draw",{n:i+1,v:bv});});
     points+=delta;
-    result=`မင်း ${pv} မှတ် · `+lines.join(" · ")+` → Points: ${points}`;
+    result=t("shan_you",{v:pv})+" · "+lines.join(" · ")+" → "+t("shan_points",{p:points});
     onScore&&onScore("shan",delta>0?"win":delta<0?"lose":"draw",delta);
     draw();
   }
   function draw(){
-    el.innerHTML=`<h3>🎴 Shan Koe Mee ရှမ်းကိုးမီး — vs Bot ၃ ယောက်</h3>
-      <p class="muted small">၂ ကတ် ပေါင်း ၈/၉ = Natural။ ၅ နှင့်အောက်ဆို တတိယကတ် ဆွဲလို့ရတယ်။ J/Q/K/10 = 0၊ A = 1။ Points: <b>${points}</b></p>
-      ${phase==="idle"?`<button class="btn primary" id="shanDeal">ကတ်ဝေမယ် Deal</button>`:""}
-      ${player?`<p>မင်းကတ် (${handVal(player)} မှတ်)</p><div class="hand">${player.map(cardHtml).join("")}</div>`:""}
+    el.innerHTML=`<h3>${t("shan_title")}</h3>
+      <p class="muted small">${t("shan_hint")} <b>${points}</b></p>
+      ${phase==="idle"?`<button class="btn primary" id="shanDeal">${t("shan_deal")}</button>`:""}
+      ${player?`<p>${t("shan_your_cards",{v:handVal(player)})}</p><div class="hand">${player.map(cardHtml).join("")}</div>`:""}
       ${phase==="play"?`<div class="row gap">
-        <button class="btn primary" id="shanDraw">နောက်တစ်ကတ် ဆွဲမယ်</button>
-        <button class="btn dark" id="shanStand">ဒီအတိုင်း Stand</button></div>`:""}
+        <button class="btn primary" id="shanDraw">${t("shan_draw")}</button>
+        <button class="btn dark" id="shanStand">${t("shan_stand")}</button></div>`:""}
       ${phase==="done"?`<p>${bots.map((h,i)=>"Bot "+(i+1)+": "+h.map(c=>c.r+c.s).join(" ")+" ("+handVal(h)+")").join("<br>")}</p>
-        <p><b>${result}</b></p><button class="btn primary" id="shanDeal">နောက်တစ်ပွဲ</button>`:""}`;
+        <p><b>${result}</b></p><button class="btn primary" id="shanDeal">${t("shan_next")}</button>`:""}`;
     const d=el.querySelector("#shanDeal"); if(d)d.onclick=deal;
     const dr=el.querySelector("#shanDraw"); if(dr)dr.onclick=()=>{player.push(deck.pop());finish();};
     const st=el.querySelector("#shanStand"); if(st)st.onclick=finish;
