@@ -64,10 +64,13 @@ const priLabel = v => t("pri_"+(v||"normal"));
 const VIEW_TITLES = {dashboard:"nav_dashboard",tasks:"nav_tasks",attendance:"nav_attendance",
   activity:"nav_activity",chat:"nav_chat",games:"nav_games",team:"nav_team"};
 let currentView = "dashboard";
+const MORE_VIEWS = ["activity","team","games"]; /* views inside the mobile More sheet */
 function showView(view){
   currentView=view;
-  document.querySelectorAll("#mainNav [data-view]").forEach(x=>
+  document.querySelectorAll("#mainNav [data-view], #moreSheet [data-view]").forEach(x=>
     x.classList.toggle("active",x.dataset.view===view));
+  const moreBtn=$("navMoreBtn");
+  if(moreBtn)moreBtn.classList.toggle("active",MORE_VIEWS.includes(view));
   document.querySelectorAll(".view").forEach(v=>v.classList.add("hidden"));
   $("view-"+view).classList.remove("hidden");
   $("pageTitle").textContent=t(VIEW_TITLES[view]||"nav_dashboard");
@@ -75,6 +78,15 @@ function showView(view){
     window.Games.renderChess($("gameArea"),saveScore);
   if(view==="attendance")refreshLocation();
   if(view==="chat")markChatNotificationsRead(currentChannel);
+}
+function openMoreSheet(){
+  $("moreSheet").classList.remove("hidden");
+  $("navMoreBtn").setAttribute("aria-expanded","true");
+}
+function closeMoreSheet(){
+  const sheet=$("moreSheet");if(!sheet||sheet.classList.contains("hidden"))return;
+  sheet.classList.add("hidden");
+  $("navMoreBtn").setAttribute("aria-expanded","false");
 }
 window.onLangChange=()=>{ applyI18n(); if(DEMO)renderDemoAccounts();
   renderNotifications(); renderNotifPerm(); fillStatusOptions();
@@ -586,7 +598,10 @@ async function afterLogin(user){
 async function enterApp(){
   $("loginView").classList.add("hidden");$("appView").classList.remove("hidden");
   renderMe();loadNotifications();renderNotifPerm();
-  $("navTeam").style.display=["owner","hr"].includes(me.role)?"":"none";
+  const canTeam=["owner","hr"].includes(me.role);
+  $("navTeam").style.display=canTeam?"":"none";
+  const navTeamSheet=$("navTeamSheet");
+  if(navTeamSheet)navTeamSheet.style.display=canTeam?"":"none";
   $("officeSettingsPanel").classList.toggle("hidden",!["owner","hr"].includes(me.role));
   $("newTaskBtn").style.display=["owner","account"].includes(me.role)?"":"none";
   $("newChannelBtn").style.display=["owner","account","hr"].includes(me.role)?"":"none";
@@ -1123,6 +1138,11 @@ function fillPriorityOptions(){
 /* ---------------- UI BINDING ---------------- */
 function bindUI(){
   $("mainNav").querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>showView(b.dataset.view));
+  $("navMoreBtn").onclick=openMoreSheet;
+  document.querySelectorAll("#moreSheet [data-view]").forEach(b=>b.onclick=()=>{
+    closeMoreSheet();showView(b.dataset.view);});
+  document.querySelectorAll("[data-close-more]").forEach(b=>b.onclick=closeMoreSheet);
+  $("moreProfileBtn").onclick=()=>{closeMoreSheet();openProfile();};
   document.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>{
     showView(b.dataset.goto);
     if(b.dataset.goto==="tasks"&&["owner","account"].includes(me.role))openTask(null);
@@ -1196,7 +1216,7 @@ function bindUI(){
     $("notifBtn").setAttribute("aria-expanded","false");});
   document.addEventListener("keydown",e=>{
     if(e.key==="Escape"){$("notifPanel").classList.add("hidden");
-      closeProfile();$("memberModal").classList.add("hidden");}});
+      closeMoreSheet();closeProfile();$("memberModal").classList.add("hidden");}});
   $("notifMarkAll").onclick=markAllNotificationsRead;
   $("notifEnableBtn").onclick=enableBrowserNotifications;
   $("sideProfileBtn").onclick=openProfile;
