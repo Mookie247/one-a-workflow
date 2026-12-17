@@ -124,6 +124,14 @@ window.onLangChange=()=>{ applyI18n(); if(DEMO)renderDemoAccounts();
   if(currentGame&&currentView==="games")enterGame(currentGame); };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function emptyState(text,icon="spark"){
+  const paths={
+    spark:'<path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+    activity:'<path d="M3 12h4l3 8 4-16 3 8h4"/>',
+    final:'<path d="m21 8-9-5-9 5v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
+    birthday:'<path d="M4 21h16M5 21v-6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6"/><path d="M12 9V6"/><circle cx="12" cy="4" r="1.4"/>',
+    score:'<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a2 2 0 0 0 2 4h1M17 6h3a2 2 0 0 1-2 4h-1"/>'};
+  return `<div class="empty-state" role="status"><span class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[icon]||paths.spark}</svg></span><p>${esc(text)}</p></div>`;}
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-"+Date.now()+"-"+Math.random().toString(16).slice(2));
 const nowISO = () => new Date().toISOString();
 function yangonDate(d=new Date()){return new Intl.DateTimeFormat("en-CA",{timeZone:CFG.TIMEZONE||"Asia/Yangon"}).format(d);}
@@ -335,7 +343,7 @@ function renderNotifications(){
       <small>${esc(relTime(n.created_at))}</small></span>
       ${n.read?"":'<span class="notif-dot" aria-hidden="true"></span>'}
     </button>`).join("")
-    :`<p class="muted notif-empty">${esc(t("notif_none"))}</p>`;
+    :emptyState(t("notif_none"),"spark");
   list.querySelectorAll("[data-notif]").forEach(b=>b.onclick=()=>openNotification(b.dataset.notif));
 }
 async function openNotification(id){
@@ -869,7 +877,7 @@ function renderBirthdays(){
         <small>${esc(ROLES[p.role]||"")}</small></span>
         <span class="upcoming-date">${esc(dateLabel)}</span>
         <span class="upcoming-days ${days===0?"today":""}">${esc(label)}</span></div>`;
-    }).join(""):`<p class="muted small">${esc(t("birthday_none_upcoming"))}</p>`;
+    }).join(""):emptyState(t("birthday_none_upcoming"),"birthday");
   }
 }
 async function sendBirthdayWish(personId){
@@ -933,18 +941,20 @@ function renderDashboard(){
     [tasks.filter(x=>!["done","posted"].includes(x.status)).length,t("stat_open")],
     [mine.length,t("stat_mine")],[overdue.length,t("stat_overdue")],
     [inToday.length,t("stat_checked")]].map(([n,l],i)=>
-    `<div class="stat stat-${i+1}"><span class="stat-icon" aria-hidden="true">${statIcons[i]}</span><b data-count="${n}">${n}</b><span>${l}</span></div>`).join("");
+    `<div class="stat stat-${i+1}" aria-label="${esc(l)}: ${n}"><span class="stat-icon" aria-hidden="true">${statIcons[i]}</span><b data-count="${n}">${n}</b><span class="stat-label">${esc(l)}</span></div>`).join("");
   const myAtt=attendance.find(a=>a.user_id===me.id&&a.work_date===today);
   $("dashToday").innerHTML=myAtt&&myAtt.check_in
     ?`${t("dash_checked_in",{time:"<b>"+fmtDT(myAtt.check_in)+"</b>"})}${myAtt.is_late?' <span class="late">('+t("dash_late")+')</span>':""}
       ${myAtt.check_out?" · "+t("dash_checked_out",{time:"<b>"+fmtDT(myAtt.check_out)+"</b>"}):" · "+t("dash_working")}`
     :t("dash_not_in");
-  $("dashActivity").innerHTML=activity.slice(0,8).map(actHtml).join("")||"<p class='muted'>"+t("no_activity")+"</p>";
+  $("dashActivity").innerHTML=activity.slice(0,8).map(actHtml).join("")||emptyState(t("no_activity"),"activity");
   renderFinalInbox();renderBirthdays();
 }
-function actHtml(a){return `<div class="act"><b>${esc(nameOf(a.actor_id))}</b>
+function actHtml(a){return `<article class="act"><span class="act-dot" aria-hidden="true"></span>
+  <div class="act-copy"><p><b>${esc(nameOf(a.actor_id))}</b>
   <span class="role-pill">${esc(ROLES[roleOf(a.actor_id)]||"")}</span> ${esc(a.detail)}
-  ${a.client_name?`· <i>${esc(a.client_name)}</i>`:""}<br><small>${fmtDT(a.created_at)}</small></div>`;}
+  ${a.client_name?`· <i>${esc(a.client_name)}</i>`:""}</p>
+  <small>${fmtDT(a.created_at)}</small></div></article>`;}
 
 const LABEL_COLOURS=["#C93602","#8A4B12","#6B4A2F","#4A4038","#12805C","#0F766E","#7A2E05","#9A3412"];
 function hashColour(str){let h=0;for(const c of String(str||""))h=(h*31+c.charCodeAt(0))>>>0;
@@ -989,7 +999,7 @@ function fillBoardFilters(){
 }
 function cardHtml(task){
   const nComments=comments.filter(c=>c.task_id===task.id).length;
-  return `<article class="task board-card pri-edge-${esc(task.priority||"normal")}" draggable="true" data-task="${task.id}" tabindex="0">
+  return `<article class="task board-card pri-edge-${esc(task.priority||"normal")}" draggable="true" data-task="${task.id}" tabindex="0" aria-label="${esc(task.title)} — ${esc(statusLabel(task.status))}">
     <div class="card-labels">
       ${task.client_name?`<span class="label-chip" style="background:${hashColour(task.client_name)}">${esc(task.client_name)}</span>`:""}
       <span class="label-chip pri-chip pri-${esc(task.priority||"normal")}">${esc(priLabel(task.priority))}</span>
@@ -1039,7 +1049,7 @@ function renderBoard(){
           </div></form>`
       :`<button type="button" class="add-card-btn" data-add-card="${status}">
           <span aria-hidden="true">＋</span> ${t("add_card")}</button>`;
-    return `<section class="col board-list" data-list="${status}">
+    return `<section class="col board-list" data-list="${status}" aria-label="${esc(statusLabel(status))}">
       <header class="list-head"><h4>${statusLabel(status)}</h4>
         <span class="count">${list.length}</span>
         <span class="list-menu" title="${esc(t("list_menu"))}" aria-hidden="true">•••</span></header>
@@ -1321,13 +1331,13 @@ function renderAttendance(){
   const canSeeAll=["owner","hr"].includes(me.role);
   $("attListTitle").textContent=canSeeAll?t("att_list_team"):t("att_list_mine");
   const rows=attendance.filter(a=>canSeeAll?a.work_date===today:a.user_id===me.id).slice(0,60);
-  $("attList").innerHTML=rows.length?`<table><tr><th>${t("th_person")}</th><th>${t("th_day")}</th><th>${t("th_in")}</th><th>${t("th_out")}</th><th>${t("th_duration")}</th><th>${t("th_location")}</th><th></th></tr>${
-    rows.map(a=>`<tr><td>${esc(nameOf(a.user_id))}</td><td>${a.work_date}</td>
+  $("attList").innerHTML=rows.length?`<table class="data-table"><thead><tr><th scope="col">${t("th_person")}</th><th scope="col">${t("th_day")}</th><th scope="col">${t("th_in")}</th><th scope="col">${t("th_out")}</th><th scope="col">${t("th_duration")}</th><th scope="col">${t("th_location")}</th><th scope="col"><span class="sr-only">${t("th_active")}</span></th></tr></thead><tbody>${
+    rows.map(a=>`<tr><td><span class="table-person">${avatarHtml(a.user_id)}<strong>${esc(nameOf(a.user_id))}</strong></span></td><td>${a.work_date}</td>
       <td>${fmtDT(a.check_in)}</td><td>${fmtDT(a.check_out)}</td>
       <td>${hoursBetween(a.check_in,a.check_out)}</td>
       <td>${a.check_in_distance_m!=null?fmtDist(Number(a.check_in_distance_m)):"—"}${a.check_out_outside?'<br><span class="late">'+t("outside_out_short")+'</span>':""}</td>
-      <td>${a.is_late?'<span class="late">'+t("att_late")+'</span>':'<span class="ok">'+t("att_ontime")+'</span>'}</td></tr>`).join("")}</table>`
-    :"<p class='muted'>"+t("no_records")+"</p>";
+      <td>${a.is_late?'<span class="status-pill is-late">'+t("att_late")+'</span>':'<span class="status-pill is-ok">'+t("att_ontime")+'</span>'}</td></tr>`).join("")}</tbody></table>`
+    :emptyState(t("no_records"),"activity");
 }
 async function checkInOut(kind){
   const today=yangonDate(),isLate=yangonTime().slice(0,5)>(CFG.WORK_START_TIME||"09:00");
@@ -1404,7 +1414,7 @@ function renderActivity(){
   const list=activity.filter(a=>(!sel.value||a.actor_id===sel.value)
     &&(!client||(a.client_name||"").toLowerCase().includes(client))
     &&(!date||yangonDate(new Date(a.created_at))===date));
-  $("activityList").innerHTML=list.map(actHtml).join("")||"<p class='muted'>"+t("no_activity_filter")+"</p>";
+  $("activityList").innerHTML=list.map(actHtml).join("")||emptyState(t("no_activity_filter"),"activity");
 }
 /* ---- chat images / stickers / memes ---- */
 function messageImages(m){
@@ -1798,9 +1808,17 @@ function stepLightbox(dir){
 function renderChat(){
   $("channelList").innerHTML=channels.map(c=>{
     const p=channelPreviews[c.id];
-    return `<button data-ch="${c.id}" class="${c.id===currentChannel?"active":""}">
-      <span class="channel-name">${esc(c.name)}${c.kind==="client"?" ·":""}</span>
-      ${p?`<small class="channel-preview">${esc(messagePreview(p))}</small>`:""}
+    const unread=notifications.filter(n=>!n.read
+      &&(n.type==="chat"||n.type==="meeting")&&n.channel_id===c.id).length;
+    const chip=c.kind==="client"?initials(c.name):"#";
+    return `<button type="button" data-ch="${c.id}" class="channel-btn ${c.id===currentChannel?"active":""}"
+      ${c.id===currentChannel?'aria-current="true"':""}>
+      <span class="channel-chip" aria-hidden="true">${esc(chip)}</span>
+      <span class="channel-copy">
+        <span class="channel-name">${esc(c.name)}${c.kind==="client"?" ·":""}</span>
+        ${p?`<small class="channel-preview">${esc(messagePreview(p))}</small>`:""}
+      </span>
+      ${unread?`<span class="channel-unread" aria-label="${unread}">${unread>99?"99+":unread}</span>`:""}
     </button>`;}).join("");
   $("channelList").querySelectorAll("[data-ch]").forEach(b=>b.onclick=async()=>{
     currentChannel=b.dataset.ch;markChatNotificationsRead(currentChannel);
@@ -1812,10 +1830,17 @@ function renderChat(){
     attach.title=t("attach_photo");}
   if(memeBtn){memeBtn.setAttribute("aria-label",t("meme_btn"));
     memeBtn.title=t("meme_btn");}
+  let previousMessage=null;
   $("messages").innerHTML=messages.map(m=>{
-    const head=`<small>${avatarHtml(m.sender_id)} ${esc(nameOf(m.sender_id))} · ${fmtDT(m.created_at)}</small>`;
+    const grouped=!!previousMessage&&previousMessage.sender_id===m.sender_id
+      &&Math.abs(new Date(m.created_at)-new Date(previousMessage.created_at))<=5*60*1000;
+    previousMessage=m;
+    const groupCls=grouped?"msg-grouped":"msg-group-start";
+    const head=grouped
+      ?`<small class="msg-meta msg-meta-continued">${fmtDT(m.created_at)}</small>`
+      :`<small class="msg-meta">${avatarHtml(m.sender_id)} <strong>${esc(nameOf(m.sender_id))}</strong><span aria-hidden="true">·</span><time>${fmtDT(m.created_at)}</time></small>`;
     if(m.sticker_id&&STICKERS.some(s=>s.id===m.sticker_id))
-      return `<div class="msg sticker-msg ${m.sender_id===me.id?"mine":""}">${head}
+      return `<div class="msg sticker-msg ${groupCls} ${m.sender_id===me.id?"mine":""}">${head}
         <span class="sticker-art sticker-pop">${stickerSvg(m.sticker_id)}</span>
         <span class="sticker-caption">${esc(t("sticker_"+m.sticker_id))}</span></div>`;
     const imgs=messageImages(m);
@@ -1825,7 +1850,7 @@ function renderChat(){
         <img src="${esc(url)}" alt="${esc(t("chat_photo"))}" loading="lazy"></button>`).join("")
       }</span>`:"";
     const caption=m.body?`<span class="msg-caption">${esc(m.body)}</span>`:"";
-    return `<div class="msg ${imgs.length?"has-images":""} ${m.sender_id===me.id?"mine":""}">${head}${grid}${caption}</div>`;
+    return `<div class="msg ${groupCls} ${imgs.length?"has-images":""} ${m.sender_id===me.id?"mine":""}">${head}${grid}${caption}</div>`;
   }).join("");
   $("messages").querySelectorAll("[data-msg-img]").forEach(b=>b.onclick=()=>{
     const m=messages.find(x=>x.id===b.dataset.msgImg);if(!m)return;
@@ -1900,7 +1925,7 @@ async function startMeeting(kind,useGeneral){
   }
 }
 function renderTeam(){
-  $("teamList").innerHTML=`<table><tr><th>${t("th_name")}</th><th>${t("email")}</th><th>${t("th_role")}</th><th>${t("head_toggle")}</th><th>${t("th_active")}</th></tr>${
+  $("teamList").innerHTML=`<table class="data-table team-table"><thead><tr><th scope="col">${t("th_name")}</th><th scope="col">${t("email")}</th><th scope="col">${t("th_role")}</th><th scope="col">${t("head_toggle")}</th><th scope="col">${t("th_active")}</th></tr></thead><tbody>${
     profiles.map(p=>`<tr class="team-row" data-profile-id="${p.id}" title="${esc(t("view_profile"))}"><td><span class="team-person">${avatarHtml(p.id)}<span><strong>${esc(p.display_name)}</strong>${isHead(p)?` <span class="label-chip head-chip">${esc(t("head_label"))}</span>`:""}${isBirthdayToday(p)?` <span class="label-chip birthday-chip" title="${esc(t("birthday_badge"))}">${CAKE_SVG} ${esc(t("birthday_badge"))}</span>`:""}${p.title?`<small class="muted team-title">${esc(p.title)}</small>`:""}<small class="muted team-title">${esc(t("status_"+statusOf(p)))}${p.status_msg?" · "+esc(p.status_msg):""}</small></span></span></td><td>${esc(p.email)}</td>
     <td>${me.role==="owner"
       ?`<select data-role-for="${p.id}">${Object.entries(ROLES).map(([v,l])=>
@@ -1911,7 +1936,7 @@ function renderTeam(){
           ${p.is_head||p.role==="owner"?"checked":""} ${p.role==="owner"?"disabled":""}>
         <span>${esc(t("head_label"))}</span></label>`
       :(isHead(p)?esc(t("head_label")):"—")}</td>
-    <td>${p.active?"●":"○"}</td></tr>`).join("")}</table>`;
+    <td><span class="status-pill ${p.active?"is-ok":"is-off"}" title="${esc(t("th_active"))}"><span aria-hidden="true">${p.active?"●":"○"}</span></span></td></tr>`).join("")}</tbody></table>`;
   $("teamList").querySelectorAll("[data-profile-id]").forEach(row=>
     row.onclick=e=>{if(e.target.closest("select,input,label"))return;
       openMemberProfile(row.dataset.profileId);});
@@ -1931,7 +1956,7 @@ function renderScores(){
   $("scoreList").innerHTML=scores.length?scores.slice(0,15).map((s,i)=>
     `<div class="act score-row"><span class="score-rank">${i+1}</span><b>${esc(nameOf(s.user_id))}</b> · ${esc(s.game)} · ${esc(s.result)} · <span class="score-pts">${s.score} ${t("pts")}</span>
      <small>${fmtDT(s.created_at)}</small></div>`).join("")
-    :"<p class='muted'>"+t("scores_empty")+"</p>";
+    :emptyState(t("scores_empty"),"score");
 }
 async function saveScore(game,result,score){
   if(DEMO){const d=demoDB();d.scores.unshift({id:uid(),user_id:me.id,game,result,score,created_at:nowISO()});demoSave(d);}
@@ -2320,7 +2345,7 @@ function renderFinalInbox(){
             data-final-revision="${task.id}">${esc(t("revision_btn"))}</button>`:""}
       </div>
     </article>`;}).join("")
-    :`<p class="muted">${esc(t("final_inbox_empty"))}</p>`;
+    :emptyState(t("final_inbox_empty"),"final");
   box.querySelectorAll("[data-final-open]").forEach(a=>a.onclick=()=>{
     const task=tasks.find(x=>x.id===a.dataset.finalOpen);
     if(task)markFinalOpened(task);});
