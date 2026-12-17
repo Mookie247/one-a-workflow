@@ -226,6 +226,7 @@ async function init(){
       localStorage.setItem("onea_workflow_demo_me",me.id);
       await enterApp();
     }else{
+      $("loginView").classList.remove("hidden");
       $("demoAccounts").classList.remove("hidden");
       $("loginEmail").placeholder="owner@onea.demo";
       renderDemoAccounts();
@@ -243,6 +244,7 @@ async function init(){
       if(saved){const d=demoDB();me=d.profiles.find(p=>p.id===saved);if(me)await enterApp();}
     }
   }else{
+    $("loginView").classList.remove("hidden");
     sb=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY);
     const{data:{session}}=await sb.auth.getSession();
     if(session)await afterLogin(session.user);
