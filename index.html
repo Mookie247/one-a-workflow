@@ -15,10 +15,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261217-2143">
+<link rel="stylesheet" href="styles.css?v=20261217-2148">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=20261217-2143"></script>
-<script src="i18n.js?v=20261217-2143"></script>
+<script src="config.js?v=20261217-2148"></script>
+<script src="i18n.js?v=20261217-2148"></script>
 </head>
 <body>
 <div id="demoBanner" class="demo-banner hidden" data-i18n="demo_banner">DEMO MODE</div>
@@ -60,6 +60,7 @@
         <button type="button" data-view="dashboard" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="nav-label" data-i18n="nav_dashboard">Dashboard</span></button>
         <button type="button" data-view="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="5" height="13" rx="1.5"/></svg><span class="nav-label" data-i18n="nav_tasks">Tasks</span></button>
         <button type="button" data-view="attendance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="nav-label" data-i18n="nav_attendance">Check In / Out</span></button>
+        <button type="button" id="navReportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg><span class="nav-label" data-i18n="nav_report">Daily Report</span></button>
       </div>
       <div class="nav-group">
         <p class="nav-group-label" data-i18n="nav_group_team">Team</p>
@@ -99,6 +100,7 @@
         <button type="button" class="more-row" data-view="activity"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg></span><span class="more-row-label" data-i18n="nav_activity">Activity</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button type="button" class="more-row" data-view="team" id="navTeamSheet"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.8"/><path d="M17 15.2c2.4.3 4 1.9 4.6 4.8"/></svg></span><span class="more-row-label" data-i18n="nav_team">Team</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button type="button" class="more-row" data-view="games"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 11v4M5 13h4"/><circle cx="16" cy="11.5" r=".6" fill="currentColor"/><circle cx="18.5" cy="14" r=".6" fill="currentColor"/></svg></span><span class="more-row-label" data-i18n="nav_games">Games Lounge</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button type="button" class="more-row" id="moreReportBtn"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg></span><span class="more-row-label" data-i18n="nav_report">Daily Report</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button type="button" class="more-row" id="moreProfileBtn">
           <span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.9-3.8 4-5.5 8-5.5s7.1 1.7 8 5.5"/></svg></span>
           <span class="more-row-label" data-i18n="my_profile">My Profile</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
@@ -167,6 +169,7 @@
               <button class="btn dark" data-goto="attendance" data-i18n="qa_checkin">Check in / out</button>
               <button class="btn ghost" data-goto="chat" data-i18n="qa_chat">Group chat</button>
               <button class="btn dark" id="startMeetingBtn"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-3.5v11L15 14"/></svg><span data-i18n="qa_meeting">Start meeting</span></button>
+              <button class="btn primary" id="dashReportBtn" data-i18n="qa_report">Daily report</button>
               <button class="btn ghost" data-goto="games" data-i18n="qa_games">Games</button>
             </div>
           </div>
@@ -329,12 +332,40 @@
       <div class="card-modal-main">
         <label><span data-i18n="f_title">Title</span><input id="tTitle" data-i18n-ph="f_title_ph"></label>
         <label><span data-i18n="f_client">Client</span><input id="tClient" data-i18n-ph="f_client_ph"></label>
-        <label><span data-i18n="f_brief">Brief</span><textarea id="tBrief" rows="5"></textarea></label>
+        <div class="brief-section">
+          <h4 data-i18n="brief_section">Brief</h4>
+          <label><span data-i18n="f_visual_caption">Visual Caption</span>
+            <textarea id="tVisualCaption" rows="3" data-i18n-ph="f_visual_caption_ph"></textarea></label>
+          <label><span data-i18n="f_content_directions">Content Directions</span>
+            <textarea id="tContentDirections" rows="4" data-i18n-ph="f_content_directions_ph"></textarea></label>
+        </div>
         <label><span data-i18n="f_link">Link</span><input id="tLink" placeholder="https://drive.google.com/…"></label>
         <hr>
         <h4 data-i18n="comments">Comments</h4><div id="taskComments"></div>
         <div class="row gap"><input id="commentInput" class="grow" data-i18n-ph="comment_ph">
           <button id="addCommentBtn" class="btn dark" data-i18n="add">Add</button></div>
+        <hr>
+        <h4 data-i18n="revision_history">Revision history</h4>
+        <div id="revisionHistory"></div>
+        <div id="qcPanel" class="qc-panel"></div>
+        <div id="revisionForm" class="revision-form hidden">
+          <label><span data-i18n="revision_note">Revision note / reason *</span>
+            <textarea id="revNote" rows="3" data-i18n-ph="revision_note_ph"></textarea></label>
+          <div class="row wrap gap">
+            <label class="grow"><span data-i18n="revision_send_to">Send back to</span>
+              <select id="revSendTo">
+                <option value="content" data-i18n="revision_to_content">Content</option>
+                <option value="graphic" data-i18n="revision_to_graphic">Graphic</option>
+              </select></label>
+            <label class="grow"><span data-i18n="revision_new_deadline">New deadline (optional)</span>
+              <input id="revDeadline" type="datetime-local"></label>
+          </div>
+          <p id="revError" class="error" role="alert"></p>
+          <div class="row gap">
+            <button type="button" id="submitRevisionBtn" class="btn primary" data-i18n="revision_submit">Send for revision</button>
+            <button type="button" id="cancelRevisionBtn" class="btn ghost" data-i18n="cancel">Cancel</button>
+          </div>
+        </div>
       </div>
       <aside class="card-modal-side">
         <section>
@@ -361,7 +392,8 @@
         <section class="card-modal-actions">
           <h5 data-i18n="card_actions">Actions</h5>
           <button id="saveTaskBtn" class="btn primary" data-i18n="save">Save</button>
-          <button id="revisionBtn" class="btn ghost" data-i18n="revision_btn">Revision</button>
+          <button id="revisionBtn" class="btn ghost" data-i18n="revision_btn">Request revision</button>
+          <button id="resubmitBtn" class="btn primary hidden" data-i18n="revision_resubmit">Resubmit for review</button>
           <button id="deleteTaskBtn" class="btn danger" data-i18n="delete">Delete</button>
         </section>
       </aside>
@@ -425,8 +457,29 @@
   </div>
 </div>
 
+<!-- DAILY REPORT MODAL -->
+<div id="reportModal" class="modal hidden">
+  <div class="modal-card report-modal" id="reportCard">
+    <div class="card-modal-head report-head">
+      <div>
+        <div class="card-modal-meta"><span class="in-list" id="reportSlotLabel"></span></div>
+        <h3 data-i18n="report_title">Daily Work Done Report</h3>
+        <p class="muted small" id="reportGenerated"></p>
+        <p class="muted small" data-i18n="report_auto_note"></p>
+      </div>
+      <button class="btn ghost icon-btn" data-close-report aria-label="Close">✕</button>
+    </div>
+    <div class="report-body" id="reportBody"></div>
+    <div class="report-actions">
+      <button type="button" class="btn primary" id="copyReportBtn" data-i18n="report_copy">Copy report</button>
+      <button type="button" class="btn dark" id="printReportBtn" data-i18n="report_print">Print / Save PDF</button>
+      <button type="button" class="btn ghost" data-close-report data-i18n="report_close">Close</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
-<script src="games.js?v=20261217-2143"></script>
-<script src="app.js?v=20261217-2143"></script>
+<script src="games.js?v=20261217-2148"></script>
+<script src="app.js?v=20261217-2148"></script>
 </body>
 </html>

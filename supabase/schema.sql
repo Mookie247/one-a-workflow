@@ -45,7 +45,7 @@ create table if not exists public.tasks (
   client_name text not null default '',
   brief text not null default '',
   status text not null default 'brief'
-    check (status in ('brief','content','graphic','review','approve','posted','done')),
+    check (status in ('brief','content','graphic','review','revise','approve','posted','done')),
   priority text not null default 'normal'
     check (priority in ('low','normal','high','urgent')),
   assignee_id uuid references public.profiles(id) on delete set null,
@@ -59,6 +59,23 @@ create table if not exists public.tasks (
 );
 -- for databases created before sort_order existed:
 alter table public.tasks add column if not exists sort_order double precision not null default 1000;
+-- revision workflow + report timestamps (safe to re-run):
+alter table public.tasks add column if not exists revisions jsonb not null default '[]'::jsonb;
+-- Brief = exactly Visual Caption + Content Directions (old brief column kept):
+alter table public.tasks add column if not exists visual_caption text not null default '';
+alter table public.tasks add column if not exists content_directions text not null default '';
+-- Head-level QC gate:
+alter table public.profiles add column if not exists is_head boolean not null default false;
+alter table public.tasks add column if not exists qc_status text not null default 'pending';
+alter table public.tasks add column if not exists qc_by uuid references public.profiles(id) on delete set null;
+alter table public.tasks add column if not exists qc_at timestamptz;
+alter table public.tasks add column if not exists qc_checklist jsonb not null default '{}'::jsonb;
+alter table public.tasks add column if not exists completed_at timestamptz;
+alter table public.tasks add column if not exists posted_at timestamptz;
+-- status check for databases created before the Revise stage existed:
+alter table public.tasks drop constraint if exists tasks_status_check;
+alter table public.tasks add constraint tasks_status_check
+  check (status in ('brief','content','graphic','review','revise','approve','posted','done'));
 
 create table if not exists public.task_comments (
   id uuid primary key default gen_random_uuid(),
@@ -474,3 +491,25 @@ on conflict (id) do nothing;
 insert into public.channels (name, kind) values
   ('general','team'), ('content','team'), ('graphic','team'), ('account','team')
 on conflict (name) do nothing;
+
+-- ---------- daily work done reports (12:00 / 16:45 Asia/Yangon) ----------
+-- Shared report history once Supabase is connected; until then the app
+-- computes reports live and keeps snapshots in localStorage.
+create table if not exists public.daily_reports (
+  id uuid primary key default gen_random_uuid(),
+  report_date date not null,
+  slot text not null check (slot in ('midday','eod')),
+  generated_at timestamptz not null default now(),
+  summary jsonb not null default '{}'::jsonb,
+  created_by uuid references public.profiles(id) on delete set null,
+  unique (report_date, slot)
+);
+alter table public.daily_reports enable row level security;
+drop policy if exists daily_reports_select on public.daily_reports;
+create policy daily_reports_select on public.daily_reports for select to authenticated using (true);
+drop policy if exists daily_reports_insert on public.daily_reports;
+create policy daily_reports_insert on public.daily_reports for insert to authenticated
+  with check (created_by = auth.uid());
+drop policy if exists daily_reports_update on public.daily_reports;
+create policy daily_reports_update on public.daily_reports for update to authenticated
+  using (public.is_hr_or_owner()) with check (public.is_hr_or_owner());

@@ -58,7 +58,7 @@ function renderDemoAccounts(){
     $("loginEmail").value=a.email;$("loginPassword").value=a.password;
     $("loginBtn").focus();});
 }
-const STATUSES = ["brief","content","graphic","review","approve","posted","done"];
+const STATUSES = ["brief","content","graphic","review","revise","approve","posted","done"];
 const statusLabel = v => t("status_"+v);
 const priLabel = v => t("pri_"+(v||"normal"));
 const VIEW_TITLES = {dashboard:"nav_dashboard",tasks:"nav_tasks",attendance:"nav_attendance",
@@ -92,7 +92,8 @@ window.onLangChange=()=>{ applyI18n(); if(DEMO)renderDemoAccounts();
   renderNotifications(); renderNotifPerm(); fillStatusOptions();
   $("pageTitle").textContent=t(VIEW_TITLES[currentView]||"nav_dashboard");
   if(me){renderAll(); fillPriorityOptions();
-    if(!$("taskModal").classList.contains("hidden"))renderTaskModalMeta();}
+    if(!$("taskModal").classList.contains("hidden")){renderTaskModalMeta();renderRevisionHistory();renderQcPanel();}
+    if(currentReport&&!$("reportModal").classList.contains("hidden"))renderDailyReport();}
   const g=document.querySelector("#gameTabs [data-game].active-game");
   if(g&&currentView==="games")g.click(); };
 const $ = id => document.getElementById(id);
@@ -151,22 +152,22 @@ async function refreshLocation(){
 const DEMO_KEY="onea_workflow_demo_v1";
 function demoSeed(){
   const P=[{id:DEMO_ADMIN.profileId,email:DEMO_ADMIN.email,
-      display_name:DEMO_ADMIN.display_name,role:DEMO_ADMIN.role,active:true},
+      display_name:DEMO_ADMIN.display_name,role:DEMO_ADMIN.role,active:true,is_head:true},
     ...Object.keys(ROLES).map(r=>({id:"demo-"+r,email:r+"@onea.demo",
       display_name:ROLES[r]+" (demo)",role:r,active:true}))];
   const t=Date.now(),day=864e5;
   return {profiles:P,
     tasks:[
-      {id:uid(),title:"Demo: Christmas static post",client_name:"Demo Client A",brief:"Visual caption + direction (demo)",
+      {id:uid(),title:"Demo: Christmas static post",client_name:"Demo Client A",visual_caption:"Merry Christmas — 20% off (demo)",content_directions:"Warm festive visual, product in centre (demo)",
        status:"content",priority:"high",assignee_id:"demo-content",created_by:"demo-account",
        deadline:new Date(t+2*day).toISOString(),attachment_url:"",revision_count:0,created_at:nowISO()},
-      {id:uid(),title:"Demo: Product carousel design",client_name:"Demo Client B",brief:"5 slides (demo)",
+      {id:uid(),title:"Demo: Product carousel design",client_name:"Demo Client B",visual_caption:"5 slides (demo)",content_directions:"Carousel: hook, benefits, CTA (demo)",
        status:"graphic",priority:"normal",assignee_id:"demo-graphic",created_by:"demo-account",
        deadline:new Date(t+3*day).toISOString(),attachment_url:"",revision_count:1,created_at:nowISO()},
-      {id:uid(),title:"Demo: Monthly report deck",client_name:"Demo Client A",brief:"(demo)",
+      {id:uid(),title:"Demo: Monthly report deck",client_name:"Demo Client A",visual_caption:"",content_directions:"Monthly results summary (demo)",
        status:"review",priority:"urgent",assignee_id:"demo-account",created_by:"demo-owner",
        deadline:new Date(t+day).toISOString(),attachment_url:"",revision_count:0,created_at:nowISO()}],
-    comments:[],attendance:[],scores:[],
+    comments:[],attendance:[],scores:[],daily_reports:[],
     notifications:[{id:uid(),type:"welcome",title_key:"notif_welcome_title",
       body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}],
     office_settings:null, // demo: Owner/HR role sets it from the Check In/Out tab
@@ -180,7 +181,15 @@ function demoSeed(){
 function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
   if(d&&d.profiles){if(!("office_settings" in d))d.office_settings=null;
     d.profiles.forEach(p=>{const a=DEMO_ACCOUNTS.find(x=>x.profileId===p.id);
-      if(a)p.email=a.email;});
+      if(a)p.email=a.email;
+      if(p.is_head==null)p.is_head=p.role==="owner";});
+    if(!Array.isArray(d.daily_reports))d.daily_reports=[];
+    (d.tasks||[]).forEach(x=>{
+      if(x.visual_caption==null)x.visual_caption="";
+      if(x.content_directions==null)x.content_directions=x.brief||x.description||"";
+      if(!Array.isArray(x.revisions))x.revisions=[];
+      if(x.revision_count==null)x.revision_count=x.revisions.length;
+      if(!x.qc_status)x.qc_status="pending";});
     if(!Array.isArray(d.notifications))d.notifications=
       [{id:uid(),type:"welcome",title_key:"notif_welcome_title",
         body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}];
@@ -203,7 +212,8 @@ const NOTIF_ICONS={
   chat:'<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/>',
   meeting:'<rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-3.5v11L15 14"/>',
   task:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="5" height="13" rx="1.5"/>',
-  attendance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'};
+  attendance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  report:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/>'};
 function notifIcon(type){
   const paths=NOTIF_ICONS[type]||NOTIF_ICONS.welcome;
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;}
@@ -260,6 +270,7 @@ async function openNotification(id){
   n.read=true;saveNotifications();renderNotifications();
   $("notifPanel").classList.add("hidden");
   $("notifBtn").setAttribute("aria-expanded","false");
+  if(n.type==="report"){openDailyReport(n.report_slot);return;}
   if(n.type==="chat"||n.type==="meeting"){
     if(n.channel_id)currentChannel=n.channel_id;
     showView("chat");await loadAll();return;}
@@ -606,6 +617,7 @@ async function enterApp(){
   $("newTaskBtn").style.display=["owner","account"].includes(me.role)?"":"none";
   $("newChannelBtn").style.display=["owner","account","hr"].includes(me.role)?"":"none";
   await loadAll();
+  startReportScheduler();
 }
 
 /* ---------------- RENDER ---------------- */
@@ -681,9 +693,14 @@ function cardHtml(task){
     <div class="card-labels">
       ${task.client_name?`<span class="label-chip" style="background:${hashColour(task.client_name)}">${esc(task.client_name)}</span>`:""}
       <span class="label-chip pri-chip pri-${esc(task.priority||"normal")}">${esc(priLabel(task.priority))}</span>
-      ${task.revision_count?`<span class="label-chip revision-chip">${t("revision")} ${task.revision_count}</span>`:""}
+      ${task.status==="review"?`<span class="label-chip qc-chip qc-pending">QC</span>`
+        :task.qc_status==="passed"?`<span class="label-chip qc-chip qc-passed">QC ✓</span>`
+        :task.qc_status==="failed"?`<span class="label-chip qc-chip qc-failed">QC ✕</span>`:""}
+      ${(task.status==="revise"||task.revision_count)?`<span class="label-chip revision-chip">${esc(t("revision_badge",{n:task.revision_count||0}))}</span>`:""}
     </div>
     <div class="card-title">${esc(task.title)}</div>
+    ${task.visual_caption?`<div class="card-visual-caption">${esc(task.visual_caption)}</div>`:""}
+    ${task.status==="revise"&&latestRevision(task)?.note?`<div class="card-revision-note">${esc(latestRevision(task).note)}</div>`:""}
     <div class="card-footer">
       <div class="card-badges">${dueBadge(task)}
         ${nComments?`<span class="card-badge" title="${esc(t("comments_count",{n:nComments}))}">
@@ -705,7 +722,8 @@ function renderBoard(){
       &&(!fClient||x.client_name===fClient)
       &&(!fAssignee||x.assignee_id===fAssignee)
       &&(!fPriority||(x.priority||"normal")===fPriority)
-      &&(!q||(x.title+" "+(x.client_name||"")+" "+nameOf(x.assignee_id)).toLowerCase().includes(q))));
+      &&(!q||(x.title+" "+(x.client_name||"")+" "+(x.visual_caption||"")+" "
+        +(x.content_directions||"")+" "+nameOf(x.assignee_id)).toLowerCase().includes(q))));
     const composer=openComposer===status
       ?`<form class="card-composer" data-composer="${status}">
           <textarea rows="3" data-composer-input placeholder="${esc(t("add_card_ph"))}">${esc(composerDraft)}</textarea>
@@ -785,7 +803,7 @@ function bindBoard(){
     form.onsubmit=async e=>{
       e.preventDefault();
       const title=input.value.trim();if(!title){input.focus();return;}
-      const created=await createTask({title,client_name:"",brief:"",
+      const created=await createTask({title,client_name:"",visual_caption:"",content_directions:"",
         status:form.dataset.composer,priority:"normal",assignee_id:null,
         deadline:null,attachment_url:""});
       openComposer=null;composerDraft="";
@@ -799,16 +817,20 @@ function bindBoard(){
 }
 /* Single task write path — modal save, drag & drop and add-card all use it,
    so demo localStorage, Supabase update and activity logging stay in one place. */
-async function updateTaskFields(task,payload,detail){
+async function updateTaskFields(task,payload,detail,opts={}){
+  if(payload.status==="done"&&task.status!=="done"&&!payload.completed_at)
+    payload={...payload,completed_at:nowISO()};
+  if(payload.status==="posted"&&task.status!=="posted"&&!payload.posted_at)
+    payload={...payload,posted_at:nowISO()};
   if(DEMO){const d=demoDB();const row=d.tasks.find(x=>x.id===task.id);
     if(!row)return false;
     const oldStatus=row.status,oldAssignee=row.assignee_id;
     Object.assign(row,payload);demoSave(d);
-    if(payload.status&&payload.status!==oldStatus)
+    if(!opts.silentNotif&&payload.status&&payload.status!==oldStatus)
       addNotification({type:"task",title_key:"notif_task_status",
         title_vars:{status:statusLabel(payload.status)},body:row.title,
         view:"tasks",task_id:row.id});
-    else if(payload.assignee_id!==undefined&&payload.assignee_id!==oldAssignee&&payload.assignee_id)
+    else if(!opts.silentNotif&&payload.assignee_id!==undefined&&payload.assignee_id!==oldAssignee&&payload.assignee_id)
       addNotification({type:"task",title_key:"notif_task_assigned",
         title_vars:{name:nameOf(payload.assignee_id)},body:row.title,
         view:"tasks",task_id:row.id});
@@ -829,7 +851,7 @@ async function createTask(payload){
     .map(x=>Number(x.sort_order)||0))+1000;
   if(DEMO){const d=demoDB();
     const row={id:uid(),...payload,sort_order:sortOrder,created_by:me.id,
-      revision_count:0,created_at:nowISO()};
+      revision_count:0,revisions:[],created_at:nowISO()};
     d.tasks.push(row);demoSave(d);
     addNotification(payload.assignee_id&&payload.assignee_id!==me.id
       ?{type:"task",title_key:"notif_task_assigned",
@@ -855,10 +877,17 @@ async function moveTask(id,newStatus,beforeId){
   const sortOrder=prev!=null&&next!=null?(prev+next)/2
     :prev!=null?prev+1000:next!=null?next-1000:1000;
   const statusChanged=task.status!==newStatus;
-  const ok=await updateTaskFields(task,{status:newStatus,sort_order:sortOrder},
+  let qcPayload={};
+  if(newStatus==="approve"&&task.qc_status!=="passed"){
+    if(!isHead()){toast(t("qc_required"));await loadAll();return false;}
+    qcPayload={qc_status:"passed",qc_by:me.id,qc_at:nowISO(),
+      qc_checklist:Object.fromEntries(QC_CHECKS.map(k=>[k,true]))};
+  }
+  const ok=await updateTaskFields(task,{status:newStatus,sort_order:sortOrder,...qcPayload},
     statusChanged?"Task ရွှေ့: "+task.title+" → "+statusLabel(newStatus):null);
   if(ok&&statusChanged)toast(t("moved_to",{list:statusLabel(newStatus)}));
   await loadAll(); // re-render (also reverts the card if RLS rejected the move)
+  return ok;
 }
 
 /* ---------------- TASK MODAL ---------------- */
@@ -866,7 +895,8 @@ async function openTask(task){
   editingTask=task||null;
   $("taskModalTitle").textContent=task?t("task_edit"):t("task_new");
   $("tTitle").value=task?.title||"";$("tClient").value=task?.client_name||"";
-  $("tBrief").value=task?.brief||"";$("tPriority").value=task?.priority||"normal";
+  $("tVisualCaption").value=task?.visual_caption||"";
+  $("tContentDirections").value=task?.content_directions||task?.brief||task?.description||"";$("tPriority").value=task?.priority||"normal";
   $("tLink").value=task?.attachment_url||"";
   $("tStatus").innerHTML=STATUSES.map(v=>
     `<option value="${v}" ${task?.status===v?"selected":""}>${statusLabel(v)}</option>`).join("");
@@ -877,7 +907,8 @@ async function openTask(task){
   $("tDeadline").value=task?.deadline?new Date(task.deadline).toISOString().slice(0,16):"";
   renderTaskModalMeta(task);
   $("deleteTaskBtn").style.display=task&&(me.role==="owner"||task.created_by===me.id)?"":"none";
-  $("revisionBtn").style.display=task?"":"none";
+  $("revisionForm").classList.add("hidden");$("revNote").value="";$("revError").textContent="";
+  renderRevisionHistory(task);renderQcPanel(task);
   $("taskModal").classList.remove("hidden");
   await renderComments();
 }
@@ -910,11 +941,17 @@ async function renderComments(){
 }
 async function saveTask(){
   const payload={title:$("tTitle").value.trim(),client_name:$("tClient").value.trim(),
-    brief:$("tBrief").value.trim(),status:$("tStatus").value,priority:$("tPriority").value,
+    visual_caption:$("tVisualCaption").value.trim(),
+    content_directions:$("tContentDirections").value.trim(),
+    status:$("tStatus").value,priority:$("tPriority").value,
     assignee_id:$("tAssignee").value||null,
     deadline:$("tDeadline").value?new Date($("tDeadline").value).toISOString():null,
     attachment_url:$("tLink").value.trim()};
   if(!payload.title){toast(t("title_required"));return;}
+  if(payload.status==="approve"&&editingTask&&editingTask.qc_status!=="passed"){
+    if(!isHead()){toast(t("qc_required"));return;}
+    payload.qc_status="passed";payload.qc_by=me.id;payload.qc_at=nowISO();
+    payload.qc_checklist=Object.fromEntries(QC_CHECKS.map(k=>[k,true]));}
   const ok=editingTask
     ?await updateTaskFields(editingTask,payload,"Task ပြင်: "+payload.title)
     :!!await createTask(payload);
@@ -1100,16 +1137,27 @@ async function startMeeting(kind,useGeneral){
   }
 }
 function renderTeam(){
-  $("teamList").innerHTML=`<table><tr><th>${t("th_name")}</th><th>${t("email")}</th><th>${t("th_role")}</th><th>${t("th_active")}</th></tr>${
-    profiles.map(p=>`<tr class="team-row" data-profile-id="${p.id}" title="${esc(t("view_profile"))}"><td><span class="team-person">${avatarHtml(p.id)}<span><strong>${esc(p.display_name)}</strong>${p.title?`<small class="muted team-title">${esc(p.title)}</small>`:""}<small class="muted team-title">${esc(t("status_"+statusOf(p)))}${p.status_msg?" · "+esc(p.status_msg):""}</small></span></span></td><td>${esc(p.email)}</td>
+  $("teamList").innerHTML=`<table><tr><th>${t("th_name")}</th><th>${t("email")}</th><th>${t("th_role")}</th><th>${t("head_toggle")}</th><th>${t("th_active")}</th></tr>${
+    profiles.map(p=>`<tr class="team-row" data-profile-id="${p.id}" title="${esc(t("view_profile"))}"><td><span class="team-person">${avatarHtml(p.id)}<span><strong>${esc(p.display_name)}</strong>${isHead(p)?` <span class="label-chip head-chip">${esc(t("head_label"))}</span>`:""}${p.title?`<small class="muted team-title">${esc(p.title)}</small>`:""}<small class="muted team-title">${esc(t("status_"+statusOf(p)))}${p.status_msg?" · "+esc(p.status_msg):""}</small></span></span></td><td>${esc(p.email)}</td>
     <td>${me.role==="owner"
       ?`<select data-role-for="${p.id}">${Object.entries(ROLES).map(([v,l])=>
         `<option value="${v}" ${p.role===v?"selected":""}>${l}</option>`).join("")}</select>`
       :ROLES[p.role]}</td>
+    <td>${["owner","hr"].includes(me.role)
+      ?`<label class="head-toggle"><input type="checkbox" data-head-for="${p.id}"
+          ${p.is_head||p.role==="owner"?"checked":""} ${p.role==="owner"?"disabled":""}>
+        <span>${esc(t("head_label"))}</span></label>`
+      :(isHead(p)?esc(t("head_label")):"—")}</td>
     <td>${p.active?"●":"○"}</td></tr>`).join("")}</table>`;
   $("teamList").querySelectorAll("[data-profile-id]").forEach(row=>
-    row.onclick=e=>{if(e.target.closest("select"))return;
+    row.onclick=e=>{if(e.target.closest("select,input,label"))return;
       openMemberProfile(row.dataset.profileId);});
+  $("teamList").querySelectorAll("[data-head-for]").forEach(box=>box.onchange=async()=>{
+    if(DEMO){const d=demoDB();const row=d.profiles.find(p=>p.id===box.dataset.headFor);
+      if(row)row.is_head=box.checked;demoSave(d);}
+    else{const{error}=await sb.from("profiles").update({is_head:box.checked}).eq("id",box.dataset.headFor);
+      if(error){toast(error.message);await loadAll();return;}}
+    await loadAll();});
   $("teamList").querySelectorAll("[data-role-for]").forEach(sel=>sel.onchange=async()=>{
     if(DEMO){const d=demoDB();d.profiles.find(p=>p.id===sel.dataset.roleFor).role=sel.value;demoSave(d);}
     else{const{error}=await sb.from("profiles").update({role:sel.value}).eq("id",sel.dataset.roleFor);
@@ -1128,6 +1176,378 @@ async function saveScore(game,result,score){
   await logActivity("game","Game ဆော့: "+game+" ("+result+")");
   if(!DEMO)await loadAll(); else {scores=demoDB().scores;renderScores();}
 }
+
+/* ---------------- DAILY WORK DONE REPORT ----------------
+   Auto-shows at 12:00 (Midday) and 16:45 (End-of-Day) Asia/Yangon,
+   regardless of device timezone. Each slot shows once per day
+   (persisted); opening the site after a slot shows the missed report.
+   History snapshots: demo store / localStorage now; shared history
+   table (daily_reports) comes with Supabase — see schema.sql. */
+const REPORT_SLOTS=[{id:"midday",hour:12,minute:0},{id:"eod",hour:16,minute:45}];
+const REPORT_SHOWN_KEY="onea_workflow_report_shown_v1";
+const REPORT_HISTORY_KEY="onea_workflow_report_history_v1";
+let currentReport=null, reportTimer=null;
+function yangonParts(d=new Date()){
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:CFG.TIMEZONE||"Asia/Yangon",
+    year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",
+    hourCycle:"h23"}).formatToParts(d);
+  const o={};parts.forEach(x=>o[x.type]=x.value);
+  return {date:`${o.year}-${o.month}-${o.day}`,hour:+o.hour,minute:+o.minute,
+    minutes:(+o.hour)*60+(+o.minute)};
+}
+function reportSlotLabel(slot){return t(slot==="eod"?"report_eod":"report_midday");}
+function slotForMinutes(mins){
+  return mins>=REPORT_SLOTS[1].hour*60+REPORT_SLOTS[1].minute?"eod":"midday";}
+function isYangonDay(iso,date){return !!iso&&yangonDate(new Date(iso))===date;}
+function taskStamp(task,kind){
+  return kind==="done"?(task.completed_at||task.updated_at||task.created_at)
+                      :(task.posted_at||task.updated_at||task.created_at);}
+function buildDailyReport(slot,now=new Date()){
+  const date=yangonDate(now);
+  const doneToday=tasks.filter(x=>x.status==="done"&&isYangonDay(taskStamp(x,"done"),date));
+  const postedToday=tasks.filter(x=>x.status==="posted"&&isYangonDay(taskStamp(x,"posted"),date));
+  const inProgress=tasks.filter(x=>!["posted","done"].includes(x.status));
+  const inRevise=tasks.filter(x=>x.status==="revise");
+  const overdue=tasks.filter(x=>x.deadline&&new Date(x.deadline)<now
+    &&!["posted","done"].includes(x.status));
+  const awaitingQc=tasks.filter(x=>x.status==="review");
+  const qcPassedToday=tasks.filter(x=>x.qc_status==="passed"&&isYangonDay(x.qc_at,date));
+  const qcFailedToday=[];
+  const revisionsToday=[];
+  tasks.forEach(x=>(x.revisions||[]).forEach(r=>{
+    if(isYangonDay(r.requested_at,date)){revisionsToday.push({task:x,entry:r});
+      if(r.qc)qcFailedToday.push({task:x,entry:r});}}));
+  const team=profiles.filter(p=>p.active);
+  const attToday=attendance.filter(a=>a.work_date===date&&a.check_in);
+  const late=attToday.filter(a=>a.is_late);
+  const byStatus={};STATUSES.forEach(st=>byStatus[st]=tasks.filter(x=>x.status===st).length);
+  const perPerson=team.map(p=>{
+    const att=attToday.find(a=>a.user_id===p.id);
+    return {profile:p,attendance:att||null,
+      done:doneToday.filter(x=>x.assignee_id===p.id),
+      posted:postedToday.filter(x=>x.assignee_id===p.id),
+      progress:inProgress.filter(x=>x.assignee_id===p.id)};});
+  const activityToday=activity.filter(a=>isYangonDay(a.created_at,date))
+    .slice().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,8);
+  const allMessages=DEMO?(demoDB().messages||[]):messages;
+  const messagesToday=allMessages.filter(m=>isYangonDay(m.created_at,date)).length;
+  return {slot,date,generated_at:now.toISOString(),
+    counts:{done:doneToday.length,posted:postedToday.length,
+      in_progress:inProgress.length,overdue:overdue.length,
+      revisions:revisionsToday.length,in_revise:inRevise.length,
+      qc_passed:qcPassedToday.length,qc_failed:qcFailedToday.length,
+      awaiting_qc:awaitingQc.length,
+      checked_in:attToday.length,team_total:team.length,late:late.length,
+      messages:messagesToday},
+    doneToday,postedToday,inProgress,inRevise,overdue,revisionsToday,awaitingQc,qcPassedToday,qcFailedToday,
+    byStatus,perPerson,activityToday};
+}
+function loadReportHistory(){
+  if(DEMO)return demoDB().daily_reports||[];
+  try{return JSON.parse(localStorage.getItem(REPORT_HISTORY_KEY))||[];}
+  catch(e){return [];}
+}
+function saveReportSnapshot(report){
+  const snap={id:report.date+"-"+report.slot,date:report.date,slot:report.slot,
+    generated_at:report.generated_at,counts:{...report.counts}};
+  let hist=loadReportHistory().filter(h=>h.id!==snap.id);
+  hist.unshift(snap);hist=hist.slice(0,60);
+  if(DEMO){const d=demoDB();d.daily_reports=hist;demoSave(d);}
+  else{try{localStorage.setItem(REPORT_HISTORY_KEY,JSON.stringify(hist));}catch(e){}}
+  return snap;
+}
+function reportTaskLine(x){
+  return `<li><strong>${esc(x.title)}</strong>${x.client_name?` · ${esc(x.client_name)}`:""}
+    <span class="muted">· ${esc(nameOf(x.assignee_id))} · ${esc(statusLabel(x.status))}</span></li>`;}
+function renderDailyReport(){
+  if(!currentReport)return;
+  const r=currentReport,c=r.counts;
+  $("reportSlotLabel").textContent=reportSlotLabel(r.slot)+" · "+r.date;
+  $("reportGenerated").textContent=t("report_generated",{time:fmtDT(r.generated_at)});
+  const cards=[[c.done,t("report_done_today")],[c.posted,t("report_posted_today")],
+    [c.in_progress,t("report_in_progress")],[c.overdue,t("report_overdue")],
+    [c.revisions,t("report_revisions_today")],
+    [c.checked_in+" / "+c.team_total,t("report_checked_in")],
+    [c.late,t("report_late")]];
+  const list=(items)=>items.length?`<ul class="report-list">${items.map(reportTaskLine).join("")}</ul>`
+    :`<p class="muted">${esc(t("report_none"))}</p>`;
+  const history=loadReportHistory().filter(h=>h.id!==r.date+"-"+r.slot).slice(0,10);
+  $("reportBody").innerHTML=`
+    <div class="cards report-cards">${cards.map(([n,l])=>
+      `<div class="stat"><b>${n}</b><span>${esc(l)}</span></div>`).join("")}</div>
+    <p class="muted small">${esc(t("report_messages",{n:c.messages}))}</p>
+    <h4>${esc(t("report_done_list"))}</h4>${list([...r.doneToday,...r.postedToday])}
+    <h4>${esc(t("report_in_revise"))} (${c.in_revise})</h4>${list(r.inRevise)}
+    <h4>${esc(t("report_qc"))}</h4>
+    <p>${esc(t("report_qc_line",{passed:c.qc_passed,failed:c.qc_failed,awaiting:c.awaiting_qc}))}</p>
+    <h4>${esc(t("report_awaiting_qc"))}</h4>${list(r.awaitingQc)}
+    <h4>${esc(t("report_inprogress_list"))}</h4>
+    <p class="report-status-counts">${STATUSES.filter(st=>!["posted","done"].includes(st))
+      .map(st=>`<span class="label-chip status-chip">${esc(statusLabel(st))}: ${r.byStatus[st]||0}</span>`).join(" ")}</p>
+    ${list(r.inProgress.slice(0,20))}
+    <h4>${esc(t("report_overdue_list"))}</h4>${list(r.overdue)}
+    <h4>${esc(t("report_by_person"))}</h4>
+    <div class="report-people">${r.perPerson.map(pp=>`
+      <div class="report-person">${avatarHtml(pp.profile.id)}
+        <div class="report-person-meta"><strong>${esc(pp.profile.display_name)}</strong>
+        <span class="muted small">${pp.attendance
+          ?esc(t("report_checked_at",{time:fmtDT(pp.attendance.check_in)}))
+            +(pp.attendance.is_late?' · <span class="late">'+esc(t("report_late_short"))+"</span>":"")
+          :esc(t("report_not_checked"))}</span>
+        <span class="muted small">${esc(t("report_person_counts",
+          {done:pp.done.length+pp.posted.length,progress:pp.progress.length}))}</span>
+        </div></div>`).join("")}</div>
+    <h4>${esc(t("report_activity"))}</h4>
+    ${r.activityToday.length?r.activityToday.map(actHtml).join("")
+      :`<p class="muted">${esc(t("report_none"))}</p>`}
+    <h4>${esc(t("report_history"))}</h4>
+    ${history.length?`<ul class="report-list">${history.map(h=>
+      `<li>${esc(h.date)} · ${esc(reportSlotLabel(h.slot))} — ${esc(t("report_notif_body",
+        {done:h.counts.done,posted:h.counts.posted,progress:h.counts.in_progress,
+         overdue:h.counts.overdue}))}</li>`).join("")}</ul>`
+      :`<p class="muted">${esc(t("report_none"))}</p>`}`;
+}
+function openDailyReport(slot,opts={}){
+  currentReport=buildDailyReport(slot||slotForMinutes(yangonParts().minutes));
+  saveReportSnapshot(currentReport);
+  renderDailyReport();
+  $("reportModal").classList.remove("hidden");
+  if(opts.notify){
+    addNotification({type:"report",
+      title_key:currentReport.slot==="eod"?"report_notif_eod":"report_notif_midday",
+      body_key:"report_notif_body",
+      body_vars:{done:currentReport.counts.done,posted:currentReport.counts.posted,
+        progress:currentReport.counts.in_progress,overdue:currentReport.counts.overdue},
+      view:"dashboard",report_slot:currentReport.slot,
+      source_id:"report-"+currentReport.date+"-"+currentReport.slot});
+  }
+  return currentReport;
+}
+function closeDailyReport(){$("reportModal").classList.add("hidden");}
+function buildReportText(r=currentReport){
+  if(!r)return "";
+  const c=r.counts,line=x=>`- ${x.title}${x.client_name?" ("+x.client_name+")":""} — ${nameOf(x.assignee_id)} [${statusLabel(x.status)}]`;
+  const sec=(title,items)=>[title,...(items.length?items.map(line):["- "+t("report_none")]),""];
+  return [
+    `ONE.A — ${t("report_title")}`,
+    `${reportSlotLabel(r.slot)} · ${r.date}`,
+    t("report_generated",{time:fmtDT(r.generated_at)}),"",
+    `${t("report_done_today")}: ${c.done} · ${t("report_posted_today")}: ${c.posted} · ${t("report_in_progress")}: ${c.in_progress} · ${t("report_overdue")}: ${c.overdue}`,
+    `${t("report_revisions_today")}: ${c.revisions} · ${t("report_in_revise")}: ${c.in_revise}`,
+    t("report_qc_line",{passed:c.qc_passed,failed:c.qc_failed,awaiting:c.awaiting_qc}),
+    `${t("report_checked_in")}: ${c.checked_in}/${c.team_total} · ${t("report_late")}: ${c.late}`,
+    t("report_messages",{n:c.messages}),"",
+    t("report_done_list"),
+    ...([...r.doneToday,...r.postedToday].length
+      ?[...r.doneToday,...r.postedToday].map(x=>line(x)
+        +(x.visual_caption?` — ${t("f_visual_caption")}: ${x.visual_caption}`:""))
+      :["- "+t("report_none")]),"",
+    ...sec(t("report_in_revise"),r.inRevise),
+    ...sec(t("report_inprogress_list"),r.inProgress),
+    ...sec(t("report_overdue_list"),r.overdue),
+    t("report_by_person"),
+    ...r.perPerson.map(pp=>`- ${pp.profile.display_name}: ${pp.attendance
+      ?t("report_checked_at",{time:fmtDT(pp.attendance.check_in)})+(pp.attendance.is_late?" ("+t("report_late_short")+")":"")
+      :t("report_not_checked")} · ${t("report_person_counts",
+        {done:pp.done.length+pp.posted.length,progress:pp.progress.length})}`),
+  ].join("\n");
+}
+async function copyDailyReport(){
+  const text=buildReportText();if(!text)return;
+  try{await navigator.clipboard.writeText(text);toast(t("report_copied"));}
+  catch(e){
+    const ta=document.createElement("textarea");ta.value=text;
+    document.body.appendChild(ta);ta.select();
+    let ok=false;try{ok=document.execCommand("copy");}catch(_){}
+    ta.remove();toast(ok?t("report_copied"):t("report_copy_failed"));}
+}
+function loadReportShown(){
+  try{return JSON.parse(localStorage.getItem(REPORT_SHOWN_KEY))||{};}
+  catch(e){return {};}
+}
+function checkReportSchedule(now=new Date()){
+  if(!me)return null;
+  const parts=yangonParts(now);
+  const due=REPORT_SLOTS.filter(s=>parts.minutes>=s.hour*60+s.minute);
+  if(!due.length)return null;
+  const shown=loadReportShown();
+  const todayShown=shown[parts.date]||{};
+  const unshown=due.filter(s=>!todayShown[s.id]);
+  if(!unshown.length)return null;
+  const slot=unshown[unshown.length-1]; // latest due slot; mark earlier missed too
+  due.forEach(s=>todayShown[s.id]=true);
+  shown[parts.date]=todayShown;
+  // keep only last 14 days of shown markers
+  Object.keys(shown).sort().slice(0,-14).forEach(k=>delete shown[k]);
+  try{localStorage.setItem(REPORT_SHOWN_KEY,JSON.stringify(shown));}catch(e){}
+  return openDailyReport(slot.id,{notify:true});
+}
+function startReportScheduler(){
+  if(reportTimer)return;
+  checkReportSchedule();
+  reportTimer=setInterval(()=>checkReportSchedule(),30000);
+}
+window.DailyReport={buildDailyReport,buildReportText,checkReportSchedule,
+  openDailyReport,yangonParts,REPORT_SLOTS};
+
+/* ---------------- REVISION WORKFLOW ----------------
+   Review → Revise (with note, sent back to Content/Graphic) → assignee
+   fixes → Resubmit → back to Review. History kept on the task. */
+function canRequestRevision(){return !!me&&["owner","account"].includes(me.role);}
+function canResubmit(task){
+  return !!me&&!!task&&task.status==="revise"
+    &&(task.assignee_id===me.id||me.role==="owner");}
+function latestRevision(task){
+  const list=task?.revisions||[];return list.length?list[list.length-1]:null;}
+function renderRevisionHistory(task=editingTask){
+  const box=$("revisionHistory");if(!box)return;
+  const list=(task&&task.revisions)||[];
+  box.innerHTML=list.length?list.map(r=>`
+    <div class="revision-entry">
+      <strong>${esc(t("revision_round",{n:r.round}))}</strong>
+      <span class="label-chip revision-chip">${esc(t("revision_badge",{n:r.round}))}</span>
+      ${r.qc?'<span class="label-chip qc-chip qc-failed">QC ✕</span>':""}
+      <p>${esc(r.note||"")}</p>
+      <small class="muted">${esc(t("revision_requested_by",
+        {name:nameOf(r.requested_by),time:fmtDT(r.requested_at)}))}
+        · ${esc(t("revision_send_to"))}: ${esc(statusLabel(r.send_to||"content"))}</small>
+      <small class="muted">${r.resubmitted_at
+        ?esc(t("revision_resubmitted_by",{name:nameOf(r.resubmitted_by),time:fmtDT(r.resubmitted_at)}))
+        :esc(t("revision_waiting"))}</small>
+    </div>`).join("")
+    :`<p class="muted small">${esc(t("revision_none"))}</p>`;
+  const reqBtn=$("revisionBtn"),resBtn=$("resubmitBtn");
+  if(reqBtn)reqBtn.style.display=task&&canRequestRevision()?"":"none";
+  if(resBtn)resBtn.classList.toggle("hidden",!canResubmit(task));
+}
+async function requestRevision(){
+  if(!editingTask||!canRequestRevision())return;
+  const note=$("revNote").value.trim();
+  if(!note){$("revError").textContent=t("revision_note_required");$("revNote").focus();return;}
+  $("revError").textContent="";
+  const sendTo=$("revSendTo").value||"content";
+  const round=(editingTask.revision_count||0)+1;
+  const entry={round,note,send_to:sendTo,requested_by:me.id,requested_at:nowISO(),
+    resubmitted_at:null,resubmitted_by:null};
+  const payload={status:"revise",revision_count:round,
+    revisions:[...(editingTask.revisions||[]),entry]};
+  if($("revDeadline").value)payload.deadline=new Date($("revDeadline").value).toISOString();
+  const ok=await updateTaskFields(editingTask,payload,
+    "Revision တောင်း (#"+round+"): "+editingTask.title+" — "+note,{silentNotif:true});
+  if(!ok)return;
+  const body="Revision #"+round+": "+note;
+  if(DEMO){const d=demoDB();d.comments.push({id:uid(),task_id:editingTask.id,
+    author_id:me.id,body,created_at:nowISO()});demoSave(d);}
+  else await sb.from("task_comments").insert({task_id:editingTask.id,author_id:me.id,body});
+  if(editingTask.assignee_id)
+    addNotification({type:"task",title_key:"notif_revision_title",body:editingTask.title+" — "+note,
+      view:"tasks",task_id:editingTask.id});
+  $("revisionForm").classList.add("hidden");$("revNote").value="";$("revDeadline").value="";
+  $("taskModal").classList.add("hidden");toast(t("revision_done"));await loadAll();
+}
+async function resubmitRevision(){
+  if(!editingTask||!canResubmit(editingTask))return;
+  const list=[...(editingTask.revisions||[])];
+  let requester=null;
+  for(let i=list.length-1;i>=0;i--){
+    if(!list[i].resubmitted_at){
+      list[i]={...list[i],resubmitted_at:nowISO(),resubmitted_by:me.id};
+      requester=list[i].requested_by;break;}
+  }
+  const ok=await updateTaskFields(editingTask,
+    {status:"review",revisions:list,qc_status:"pending",qc_by:null,qc_at:null,qc_checklist:{}},
+    "Revision ပြန်တင်: "+editingTask.title,{silentNotif:true});
+  if(!ok)return;
+  addNotification({type:"task",title_key:"notif_resubmit_title",body:editingTask.title,
+    view:"tasks",task_id:editingTask.id});
+  $("taskModal").classList.add("hidden");toast(t("revision_resubmitted"));await loadAll();
+}
+
+
+/* ---------------- QC GATE (Head level) ----------------
+   Internal Review → Head QC checklist → Pass: Approve / Fail: Revise.
+   Owner is always Head; Owner/HR designate other Heads in Team page. */
+const QC_CHECKS=["caption","directions","copy","design","brand","link"];
+function isHead(p=me){return !!p&&(p.role==="owner"||!!p.is_head);}
+function qcStatusOf(task){return task?.qc_status||"pending";}
+function renderQcPanel(task=editingTask){
+  const box=$("qcPanel");if(!box)return;
+  if(!task){box.innerHTML="";return;}
+  const st=qcStatusOf(task);
+  const statusLine=st==="passed"
+    ?`<span class="label-chip qc-chip qc-passed">QC ✓ ${esc(t("qc_passed_by",{name:nameOf(task.qc_by)}))}</span>`
+    :st==="failed"
+    ?`<span class="label-chip qc-chip qc-failed">QC ✕ ${esc(t("qc_failed_by",{name:nameOf(task.qc_by)}))}</span>`
+    :`<span class="label-chip qc-chip qc-pending">QC · ${esc(t("qc_pending"))}</span>`;
+  let html=`<h4>${esc(t("qc_title"))}</h4><p>${statusLine}</p>`;
+  if(task.status==="review"&&isHead()){
+    const saved=task.qc_checklist||{};
+    html+=`<div class="qc-checks">${QC_CHECKS.map(k=>`
+      <label class="qc-check"><input type="checkbox" data-qc-check="${k}" ${saved[k]?"checked":""}>
+      <span>${esc(t("qc_check_"+k))}</span></label>`).join("")}</div>
+      <div class="row wrap gap qc-actions">
+        <button type="button" id="qcPassBtn" class="btn primary" disabled>${esc(t("qc_pass"))}</button>
+      </div>
+      <label><span>${esc(t("qc_fail_note"))}</span>
+        <textarea id="qcFailNote" rows="2" placeholder="${esc(t("qc_fail_note_ph"))}"></textarea></label>
+      <div class="row wrap gap">
+        <label class="grow"><span>${esc(t("revision_send_to"))}</span>
+          <select id="qcSendTo">
+            <option value="content">${esc(t("revision_to_content"))}</option>
+            <option value="graphic">${esc(t("revision_to_graphic"))}</option>
+          </select></label>
+        <button type="button" id="qcFailBtn" class="btn danger qc-fail-btn">${esc(t("qc_fail"))}</button>
+      </div>
+      <p id="qcError" class="error" role="alert"></p>`;
+  }
+  box.innerHTML=html;
+  const boxes=[...box.querySelectorAll("[data-qc-check]")];
+  const passBtn=$("qcPassBtn");
+  const sync=()=>{if(passBtn)passBtn.disabled=!boxes.every(b=>b.checked);};
+  boxes.forEach(b=>b.onchange=sync);sync();
+  if(passBtn)passBtn.onclick=qcPass;
+  const failBtn=$("qcFailBtn");if(failBtn)failBtn.onclick=qcFail;
+}
+function qcChecklistState(){
+  const o={};document.querySelectorAll("[data-qc-check]").forEach(b=>o[b.dataset.qcCheck]=b.checked);
+  return o;}
+async function qcPass(){
+  if(!editingTask||!isHead())return;
+  const checklist=qcChecklistState();
+  if(!QC_CHECKS.every(k=>checklist[k]))return;
+  const ok=await updateTaskFields(editingTask,
+    {status:"approve",qc_status:"passed",qc_by:me.id,qc_at:nowISO(),qc_checklist:checklist},
+    "QC Passed: "+editingTask.title,{silentNotif:true});
+  if(!ok)return;
+  addNotification({type:"task",title_key:"notif_qc_pass",body:editingTask.title,
+    view:"tasks",task_id:editingTask.id});
+  $("taskModal").classList.add("hidden");toast(t("qc_passed_toast"));await loadAll();
+}
+async function qcFail(){
+  if(!editingTask||!isHead())return;
+  const note=($("qcFailNote")?.value||"").trim();
+  if(!note){$("qcError").textContent=t("qc_fail_note_required");$("qcFailNote").focus();return;}
+  const sendTo=$("qcSendTo")?.value||"content";
+  const round=(editingTask.revision_count||0)+1;
+  const entry={round,note,send_to:sendTo,requested_by:me.id,requested_at:nowISO(),
+    resubmitted_at:null,resubmitted_by:null,qc:true};
+  const ok=await updateTaskFields(editingTask,
+    {status:"revise",revision_count:round,
+     revisions:[...(editingTask.revisions||[]),entry],
+     qc_status:"failed",qc_by:me.id,qc_at:nowISO(),qc_checklist:qcChecklistState()},
+    "QC Failed (#"+round+"): "+editingTask.title+" — "+note,{silentNotif:true});
+  if(!ok)return;
+  const body="QC Fail #"+round+": "+note;
+  if(DEMO){const d=demoDB();d.comments.push({id:uid(),task_id:editingTask.id,
+    author_id:me.id,body,created_at:nowISO()});demoSave(d);}
+  else await sb.from("task_comments").insert({task_id:editingTask.id,author_id:me.id,body});
+  if(editingTask.assignee_id)
+    addNotification({type:"task",title_key:"notif_qc_fail",body:editingTask.title+" — "+note,
+      view:"tasks",task_id:editingTask.id});
+  $("taskModal").classList.add("hidden");toast(t("qc_failed_toast"));await loadAll();
+}
+window.QC={isHead,qcPass,qcFail,renderQcPanel,QC_CHECKS,moveTask:()=>moveTask,
+  _setMe:(role,is_head)=>{if(me){me.role=role;me.is_head=is_head;}}};
 
 function fillPriorityOptions(){
   const sel=$("tPriority"),cur=sel.value||"normal";
@@ -1172,14 +1592,17 @@ function bindUI(){
     else{const{error}=await sb.from("tasks").delete().eq("id",editingTask.id);
       if(error){toast(error.message);return;}}
     $("taskModal").classList.add("hidden");await loadAll();};
-  $("revisionBtn").onclick=async()=>{if(!editingTask)return;
-    const n=(editingTask.revision_count||0)+1;
-    if(DEMO){const d=demoDB();const t=d.tasks.find(t=>t.id===editingTask.id);
-      t.revision_count=n;t.status="content";demoSave(d);}
-    else await sb.from("tasks").update({revision_count:n,status:"content"}).eq("id",editingTask.id);
-    await logActivity("revision","Revision တောင်း (#"+n+"): "+editingTask.title,
-      editingTask.client_name,"task",editingTask.id);
-    $("taskModal").classList.add("hidden");toast(t("revision_done"));await loadAll();};
+  $("revisionBtn").onclick=()=>{if(!editingTask)return;
+    $("revisionForm").classList.remove("hidden");$("revNote").focus();};
+  $("cancelRevisionBtn").onclick=()=>$("revisionForm").classList.add("hidden");
+  $("submitRevisionBtn").onclick=requestRevision;
+  $("resubmitBtn").onclick=resubmitRevision;
+  $("dashReportBtn").onclick=()=>openDailyReport();
+  $("navReportBtn").onclick=()=>openDailyReport();
+  $("moreReportBtn").onclick=()=>{closeMoreSheet();openDailyReport();};
+  document.querySelectorAll("[data-close-report]").forEach(b=>b.onclick=closeDailyReport);
+  $("copyReportBtn").onclick=copyDailyReport;
+  $("printReportBtn").onclick=()=>window.print();
   $("addCommentBtn").onclick=async()=>{const body=$("commentInput").value.trim();
     if(!body||!editingTask){if(!editingTask)toast(t("save_task_first"));return;}
     $("commentInput").value="";
@@ -1215,7 +1638,7 @@ function bindUI(){
     $("notifPanel").classList.add("hidden");
     $("notifBtn").setAttribute("aria-expanded","false");});
   document.addEventListener("keydown",e=>{
-    if(e.key==="Escape"){$("notifPanel").classList.add("hidden");
+    if(e.key==="Escape"){$("notifPanel").classList.add("hidden");closeDailyReport();
       closeMoreSheet();closeProfile();$("memberModal").classList.add("hidden");}});
   $("notifMarkAll").onclick=markAllNotificationsRead;
   $("notifEnableBtn").onclick=enableBrowserNotifications;

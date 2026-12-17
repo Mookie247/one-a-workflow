@@ -5,7 +5,7 @@
    Push + notificationclick handlers are ready for future Web Push
    (sent from a Supabase Edge Function once the database is connected). */
 "use strict";
-const CACHE = "onea-workflow-v20261217-2143";
+const CACHE = "onea-workflow-v20261217-2148";
 const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./games.js",
               "./i18n.js", "./config.js", "./manifest.webmanifest",
               "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
