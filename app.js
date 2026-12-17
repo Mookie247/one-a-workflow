@@ -72,12 +72,39 @@ function showView(view){
   const moreBtn=$("navMoreBtn");
   if(moreBtn)moreBtn.classList.toggle("active",MORE_VIEWS.includes(view));
   document.querySelectorAll(".view").forEach(v=>v.classList.add("hidden"));
-  $("view-"+view).classList.remove("hidden");
+  const viewEl=$("view-"+view);viewEl.classList.remove("hidden");
+  viewEl.classList.remove("anim-in");void viewEl.offsetWidth;viewEl.classList.add("anim-in");
+  if(view==="dashboard")animateCounters();
   $("pageTitle").textContent=t(VIEW_TITLES[view]||"nav_dashboard");
-  if(view==="games"&&!$("gameArea").innerHTML)
-    window.Games.renderChess($("gameArea"),saveScore);
+  if(view==="games")exitGameRoom();
   if(view==="attendance")refreshLocation();
   if(view==="chat")markChatNotificationsRead(currentChannel);
+}
+let currentGame=null;
+const GAME_TITLES={chess:"game_chess",uno:"game_uno",shan:"game_shan"};
+function enterGame(game){
+  if(!GAME_TITLES[game]||!window.Games)return;
+  currentGame=game;
+  document.querySelectorAll("#view-games .lounge-only")
+    .forEach(el=>el.classList.add("hidden"));
+  const room=$("gameRoom");
+  room.className="game-room room-"+game;
+  $("roomTitle").textContent=t(GAME_TITLES[game]);
+  $("roomDifficulty").textContent=t("bot_level",
+    {level:t("diff_"+Games.getDifficulty())});
+  $("gameArea").innerHTML=""; // entering a room always starts that game clean
+  if(game==="chess")Games.renderChess($("gameArea"),saveScore);
+  if(game==="uno")Games.renderUno($("gameArea"),saveScore);
+  if(game==="shan")Games.renderShan($("gameArea"),saveScore);
+  room.classList.remove("room-in");void room.offsetWidth;room.classList.add("room-in");
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function exitGameRoom(){
+  currentGame=null;
+  const room=$("gameRoom");if(room)room.classList.add("hidden");
+  const area=$("gameArea");if(area)area.innerHTML="";
+  document.querySelectorAll("#view-games .lounge-only")
+    .forEach(el=>el.classList.remove("hidden"));
 }
 function openMoreSheet(){
   $("moreSheet").classList.remove("hidden");
@@ -94,8 +121,7 @@ window.onLangChange=()=>{ applyI18n(); if(DEMO)renderDemoAccounts();
   if(me){renderAll(); fillPriorityOptions();
     if(!$("taskModal").classList.contains("hidden")){renderTaskModalMeta();renderRevisionHistory();renderQcPanel();renderFinalPanel();}
     if(currentReport&&!$("reportModal").classList.contains("hidden"))renderDailyReport();}
-  const g=document.querySelector("#gameTabs [data-game].active-game");
-  if(g&&currentView==="games")g.click(); };
+  if(currentGame&&currentView==="games")enterGame(currentGame); };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-"+Date.now()+"-"+Math.random().toString(16).slice(2));
@@ -105,7 +131,32 @@ function yangonTime(d=new Date()){return new Intl.DateTimeFormat("en-GB",{timeZo
 function fmtDT(iso){if(!iso)return"—";return new Intl.DateTimeFormat(window.I18N&&I18N.lang==="my"?"my-MM":"en-GB",{timeZone:CFG.TIMEZONE||"Asia/Yangon",
   day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hour12:true}).format(new Date(iso));}
 function toast(t){const el=$("toast");el.textContent=t;el.classList.remove("hidden");
-  setTimeout(()=>el.classList.add("hidden"),2600);}
+  el.classList.remove("toast-in");void el.offsetWidth;el.classList.add("toast-in");
+  clearTimeout(el._hideTimer);
+  el._hideTimer=setTimeout(()=>el.classList.add("hidden"),2600);}
+const reducedMotion=()=>window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+function animateCounters(){
+  document.querySelectorAll("#dashCards .stat b[data-count]").forEach(el=>{
+    const target=Number(el.dataset.count)||0;
+    if(reducedMotion()||!window.requestAnimationFrame||target===0){el.textContent=target;return;}
+    const start=performance.now(),dur=750;
+    const tick=now=>{const p=Math.min(1,(now-start)/dur);
+      el.textContent=Math.round(target*(1-Math.pow(1-p,3)));
+      if(p<1)requestAnimationFrame(tick);};
+    requestAnimationFrame(tick);});}
+function celebrate(){
+  if(reducedMotion()||!document.body)return;
+  const colours=["#EF4303","#7c3aed","#db2777","#f59e0b","#0f766e","#2563eb"];
+  const wrap=document.createElement("div");wrap.className="celebrate";wrap.setAttribute("aria-hidden","true");
+  for(let i=0;i<42;i++){const p=document.createElement("i");
+    p.style.left=(8+Math.random()*84)+"%";
+    p.style.background=colours[i%colours.length];
+    p.style.animationDelay=(Math.random()*0.25)+"s";
+    p.style.setProperty("--drift",(Math.random()*160-80)+"px");
+    p.style.setProperty("--spin",(Math.random()*540-270)+"deg");
+    wrap.appendChild(p);}
+  document.body.appendChild(wrap);
+  setTimeout(()=>wrap.remove(),2800);}
 
 let sb=null, me=null;
 let profiles=[],tasks=[],comments=[],attendance=[],activity=[],channels=[],messages=[],scores=[];
@@ -248,6 +299,9 @@ function addNotification(n,opts={}){
   if(n.source_id&&notifications.some(x=>x.source_id===n.source_id))return null;
   const row={id:uid(),read:false,created_at:nowISO(),view:"dashboard",...n};
   notifications.unshift(row);saveNotifications();renderNotifications();
+  const bell=$("notifBtn");
+  if(bell&&!reducedMotion()){bell.classList.remove("bell-shake");
+    void bell.offsetWidth;bell.classList.add("bell-shake");}
   if(opts.system!==false)showSystemNotification(row);
   return row;
 }
@@ -659,11 +713,16 @@ function renderDashboard(){
   const overdue=tasks.filter(t=>t.deadline&&new Date(t.deadline)<new Date()
     &&!["done","posted"].includes(t.status));
   const inToday=attendance.filter(a=>a.work_date===today&&a.check_in);
+  const hg=$("heroGreeting"),hd=$("heroDate");
+  if(hg)hg.textContent=t("hero_greeting",{name:(me.display_name||"ONE.A").split(" ")[0]});
+  if(hd)hd.textContent=new Intl.DateTimeFormat(window.I18N&&I18N.lang==="my"?"my-MM":"en-GB",
+    {timeZone:CFG.TIMEZONE||"Asia/Yangon",weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());
+  const statIcons=["◐","★","◷","✓"];
   $("dashCards").innerHTML=[
     [tasks.filter(x=>!["done","posted"].includes(x.status)).length,t("stat_open")],
     [mine.length,t("stat_mine")],[overdue.length,t("stat_overdue")],
-    [inToday.length,t("stat_checked")]].map(([n,l])=>
-    `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+    [inToday.length,t("stat_checked")]].map(([n,l],i)=>
+    `<div class="stat stat-${i+1}"><span class="stat-icon" aria-hidden="true">${statIcons[i]}</span><b data-count="${n}">${n}</b><span>${l}</span></div>`).join("");
   const myAtt=attendance.find(a=>a.user_id===me.id&&a.work_date===today);
   $("dashToday").innerHTML=myAtt&&myAtt.check_in
     ?`${t("dash_checked_in",{time:"<b>"+fmtDT(myAtt.check_in)+"</b>"})}${myAtt.is_late?' <span class="late">('+t("dash_late")+')</span>':""}
@@ -719,7 +778,7 @@ function fillBoardFilters(){
 }
 function cardHtml(task){
   const nComments=comments.filter(c=>c.task_id===task.id).length;
-  return `<article class="task board-card" draggable="true" data-task="${task.id}" tabindex="0">
+  return `<article class="task board-card pri-edge-${esc(task.priority||"normal")}" draggable="true" data-task="${task.id}" tabindex="0">
     <div class="card-labels">
       ${task.client_name?`<span class="label-chip" style="background:${hashColour(task.client_name)}">${esc(task.client_name)}</span>`:""}
       <span class="label-chip pri-chip pri-${esc(task.priority||"normal")}">${esc(priLabel(task.priority))}</span>
@@ -1101,7 +1160,11 @@ async function checkInOut(kind){
     if(error){toast(t("save_failed",{msg:error.message}));await loadAll();return;}
     // activity log row is written by the RPC itself
   }
-  toast(kind==="in"?t("checked_in_toast"):t("checked_out_toast"));await loadAll();
+  toast(kind==="in"?t("checked_in_toast"):t("checked_out_toast"));
+  const attBtn=$(kind==="in"?"checkInBtn":"checkOutBtn");
+  if(attBtn&&!reducedMotion()){attBtn.classList.remove("success-pulse");
+    void attBtn.offsetWidth;attBtn.classList.add("success-pulse");}
+  await loadAll();
 }
 async function saveOfficeSettings(lat,lng,radius){
   radius=Math.min(5000,Math.max(20,Number(radius)||200));
@@ -1216,8 +1279,8 @@ function renderTeam(){
     toast(t("role_changed"));await loadAll();});
 }
 function renderScores(){
-  $("scoreList").innerHTML=scores.length?scores.slice(0,15).map(s=>
-    `<div class="act"><b>${esc(nameOf(s.user_id))}</b> · ${esc(s.game)} · ${esc(s.result)} · ${s.score} ${t("pts")}
+  $("scoreList").innerHTML=scores.length?scores.slice(0,15).map((s,i)=>
+    `<div class="act score-row"><span class="score-rank">${i+1}</span><b>${esc(nameOf(s.user_id))}</b> · ${esc(s.game)} · ${esc(s.result)} · <span class="score-pts">${s.score} ${t("pts")}</span>
      <small>${fmtDT(s.created_at)}</small></div>`).join("")
     :"<p class='muted'>"+t("scores_empty")+"</p>";
 }
@@ -1520,7 +1583,7 @@ async function deliverFinalResult(taskOrId,link,note=""){
       title_vars:{brand:brandOf(task)},
       body:task.title+(final.note?" — "+final.note:""),
       view:"dashboard",task_id:task.id,recipient_id:deliveredTo});
-  toast(t("final_delivered_toast"));
+  toast(t("final_delivered_toast"));celebrate();
   await loadAll();
   return {ok:true,task:resolveTask(task.id)};
 }
@@ -1822,7 +1885,7 @@ async function qcPass(){
   if(!ok)return;
   addNotification({type:"task",title_key:"notif_qc_pass",body:editingTask.title,
     view:"tasks",task_id:editingTask.id});
-  $("taskModal").classList.add("hidden");toast(t("qc_passed_toast"));await loadAll();
+  $("taskModal").classList.add("hidden");toast(t("qc_passed_toast"));celebrate();await loadAll();
 }
 async function qcFail(){
   if(!editingTask||!isHead())return;
@@ -1872,10 +1935,19 @@ function bindUI(){
     if(currentView!=="tasks")showView("tasks");
     $("taskSearch").value=e.target.value;renderBoard();
   });
-  document.querySelectorAll("[data-game-card]").forEach(card=>card.onclick=()=>{
-    document.querySelector(`#gameTabs [data-game="${card.dataset.gameCard}"]`).click();
-    $("gameArea").scrollIntoView({behavior:"smooth",block:"start"});
-  });
+  document.querySelectorAll("[data-game-card]").forEach(card=>card.onclick=()=>
+    enterGame(card.dataset.gameCard));
+  $("roomBackBtn").onclick=()=>exitGameRoom();
+  const syncDifficulty=()=>{
+    const cur=window.Games?Games.getDifficulty():"hard";
+    document.querySelectorAll("[data-difficulty]").forEach(b=>
+      b.classList.toggle("active",b.dataset.difficulty===cur));};
+  document.querySelectorAll("[data-difficulty]").forEach(b=>b.onclick=()=>{
+    if(window.Games)Games.setDifficulty(b.dataset.difficulty);
+    syncDifficulty();
+    toast(t("bot_level",{level:t("diff_"+b.dataset.difficulty)}));
+    if(currentGame&&currentView==="games")enterGame(currentGame);});
+  syncDifficulty();
   $("taskSearch").oninput=renderBoard;$("taskFilterMine").onchange=renderBoard;
   ["boardClientFilter","boardAssigneeFilter","boardPriorityFilter"]
     .forEach(id=>$(id).onchange=renderBoard);
@@ -1972,14 +2044,7 @@ function bindUI(){
     else{const{error}=await sb.from("channels").insert({name,kind:"client",client_name:name,created_by:me.id});
       if(error){toast(error.message);return;}}
     await loadAll();};
-  $("gameTabs").querySelectorAll("[data-game]").forEach(b=>b.onclick=()=>{
-    $("gameTabs").querySelectorAll("[data-game]").forEach(x=>x.classList.remove("active-game"));
-    b.classList.add("active-game");
-    const g=b.dataset.game;
-    if(g==="chess")window.Games.renderChess($("gameArea"),saveScore);
-    if(g==="uno")window.Games.renderUno($("gameArea"),saveScore);
-    if(g==="shan")window.Games.renderShan($("gameArea"),saveScore);
-  });
+  /* Games are entered one at a time from the lounge cards (enterGame). */
 }
 document.addEventListener("DOMContentLoaded",async()=>{
   try{registerServiceWorker();}catch(e){console.error(e);}

@@ -4,6 +4,19 @@
 "use strict";
 const t=(k,v)=>window.t?window.t(k,v):k;
 const shuffle = a => { for (let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; };
+/* Bot difficulty: Normal / Hard only, default Hard (bots must not be easy).
+   A stored legacy "easy" value migrates to Normal. */
+const DIFFICULTIES=["normal","hard"];
+function getDifficulty(){
+  try{const d=localStorage.getItem("wf_game_difficulty");
+    if(d==="easy"){localStorage.setItem("wf_game_difficulty","normal");return "normal";}
+    return DIFFICULTIES.includes(d)?d:"hard";}catch(e){return "hard";}
+}
+function setDifficulty(d){
+  if(!DIFFICULTIES.includes(d))return getDifficulty();
+  try{localStorage.setItem("wf_game_difficulty",d);}catch(e){}
+  return d;
+}
 
 
 /* ===== around-the-table presentation helpers (logic above/below unchanged) ===== */
@@ -23,7 +36,7 @@ function seatHtml(o){
 }
 function confettiHtml(){
   let s='<span class="confetti" aria-hidden="true">';
-  for(let i=0;i<36;i++)s+='<i style="--x:'+(Math.random()*100).toFixed(1)+'%;--d:'+(Math.random()*0.9).toFixed(2)+'s;--r:'+Math.floor(Math.random()*540-270)+'deg;--c:'+["#EF4303","#ffb300","#43a047","#1e88e5","#fdd835","#fff"][i%6]+'"></i>';
+  for(let i=0;i<36;i++)s+='<i style="--x:'+(Math.random()*100).toFixed(1)+'%;animation-delay:'+(Math.random()*0.9).toFixed(2)+'s;--r:'+Math.floor(Math.random()*540-270)+'deg;--c:'+["#EF4303","#ffb300","#43a047","#1e88e5","#fdd835","#fff"][i%6]+'"></i>';
   return s+"</span>";
 }
 function winOverlayHtml(title,sub){
@@ -117,19 +130,80 @@ function legalMoves(st,color){
   return out;
 }
 function evaluate(bd){let s=0;for(const p of bd)if(p)s+=(p.c==="w"?1:-1)*VAL[p.t];return s;}
-function chessBotMove(st){
-  const moves=legalMoves(st,"b"); if(!moves.length)return null;
-  let best=null,bestScore=Infinity;
-  for(const m of shuffle(moves.slice())){
-    const s2=applyMove(st,m);
-    let score=evaluate(s2.bd);
-    if(!legalMoves(s2,"w").length){
-      const k=s2.bd.findIndex(q=>q&&q.t==="k"&&q.c==="w");
-      score=attacked(s2.bd,k,"b")?-99999:0; // mate or stalemate
+/* Piece-square tables (white perspective, a8..h1) for positional play. */
+const PST={
+p:[0,0,0,0,0,0,0,0,50,50,50,50,50,50,50,50,10,10,20,30,30,20,10,10,5,5,10,25,25,10,5,5,0,0,0,20,20,0,0,0,5,-5,-10,0,0,-10,-5,5,5,10,10,-20,-20,10,10,5,0,0,0,0,0,0,0,0],
+n:[-50,-40,-30,-30,-30,-30,-40,-50,-40,-20,0,0,0,0,-20,-40,-30,0,10,15,15,10,0,-30,-30,5,15,20,20,15,5,-30,-30,0,15,20,20,15,0,-30,-30,5,10,15,15,10,5,-30,-40,-20,0,5,5,0,-20,-40,-50,-40,-30,-30,-30,-30,-40,-50],
+b:[-20,-10,-10,-10,-10,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,10,10,5,0,-10,-10,5,5,10,10,5,5,-10,-10,0,10,10,10,10,0,-10,-10,10,10,10,10,10,10,-10,-10,5,0,0,0,0,5,-10,-20,-10,-10,-10,-10,-10,-10,-20],
+r:[0,0,0,0,0,0,0,0,5,10,10,10,10,10,10,5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,0,0,0,5,5,0,0,0],
+q:[-20,-10,-10,-5,-5,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,5,5,5,0,-10,-5,0,5,5,5,5,0,-5,0,0,5,5,5,5,0,-5,-10,5,5,5,5,5,0,-10,-10,0,5,0,0,0,0,-10,-20,-10,-10,-5,-5,-10,-10,-20],
+k:[-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-20,-30,-30,-40,-40,-30,-30,-20,-10,-20,-20,-20,-20,-20,-20,-10,20,20,0,0,0,0,20,20,20,30,10,0,0,10,30,20]};
+function evaluatePos(bd){
+  let s=0;
+  for(let i=0;i<64;i++){const p=bd[i];if(!p)continue;
+    const pst=p.c==="w"?PST[p.t][i]:PST[p.t][(7-Math.floor(i/8))*8+(i%8)];
+    s+=(p.c==="w"?1:-1)*(VAL[p.t]+pst);}
+  return s;
+}
+function orderMoves(st,moves){
+  return moves.map(m=>{
+    const victim=st.bd[m.to],attacker=st.bd[m.from];
+    let score=0;
+    if(victim)score=10*VAL[victim.t]-VAL[attacker.t]/10; // MVV-LVA
+    if(m.promo)score+=900;
+    if(m.castle)score+=60;
+    return {m,score};
+  }).sort((a,b)=>b.score-a.score).map(x=>x.m);
+}
+const MATE=100000;
+function alphaBeta(st,depth,alpha,beta,ply,deadline){
+  const color=st.turn,moves=legalMoves(st,color);
+  if(!moves.length){
+    const k=st.bd.findIndex(q=>q&&q.t==="k"&&q.c===color);
+    if(attacked(st.bd,k,color==="w"?"b":"w"))
+      return color==="w"?-(MATE-ply):(MATE-ply); // checkmated side loses
+    return 0; // stalemate
+  }
+  if(depth===0||Date.now()>deadline)return evaluatePos(st.bd);
+  if(color==="w"){ // maximising
+    let best=-Infinity;
+    for(const m of orderMoves(st,moves)){
+      best=Math.max(best,alphaBeta(applyMove(st,m),depth-1,alpha,beta,ply+1,deadline));
+      alpha=Math.max(alpha,best);
+      if(alpha>=beta)break;
     }
-    if(score<bestScore){bestScore=score;best=m;}
+    return best;
+  }
+  let best=Infinity; // black minimising
+  for(const m of orderMoves(st,moves)){
+    best=Math.min(best,alphaBeta(applyMove(st,m),depth-1,alpha,beta,ply+1,deadline));
+    beta=Math.min(beta,best);
+    if(alpha>=beta)break;
   }
   return best;
+}
+function chessSearch(st,depth,deadline){
+  const moves=orderMoves(st,legalMoves(st,"b"));
+  let best=null,bestScore=Infinity,alpha=-Infinity,beta=Infinity;
+  for(const m of moves){
+    const score=alphaBeta(applyMove(st,m),depth-1,alpha,beta,1,deadline);
+    if(score<bestScore){bestScore=score;best=m;}
+    beta=Math.min(beta,bestScore);
+  }
+  return {move:best,score:bestScore};
+}
+function chessBotMove(st,difficulty){
+  const diff=difficulty||getDifficulty();
+  const moves=legalMoves(st,"b"); if(!moves.length)return null;
+  if(diff!=="hard")return chessSearch(st,2,Date.now()+400).move; // Normal: depth 2
+  /* Hard: iterative deepening to depth 4, ~800ms cap so phones stay responsive. */
+  const deadline=Date.now()+800;
+  let result=chessSearch(st,3,deadline);
+  if(Date.now()<deadline-120){
+    const deeper=chessSearch(st,4,deadline);
+    if(deeper.move&&Date.now()<=deadline+60)result=deeper;
+  }
+  return result.move;
 }
 function renderChess(el,onScore){
   let st=chessInit(),sel=-1,over=false,lastMove=null,result="",youWon=false;
@@ -205,6 +279,38 @@ function unoDeck(){
   return shuffle(d);
 }
 const unoPlayable=(card,top,color)=>card.c==="wild"||card.c===color||card.v===top.v;
+function unoWildColour(hand){
+  let best="red",bestN=-1;
+  for(const c of UNO_COLORS){
+    const n=hand.filter(x=>x.c===c).length;
+    if(n>bestN){bestN=n;best=c;}
+  }
+  return best;
+}
+const unoCardPoints=c=>c.c==="wild"?50:["skip","reverse","+2"].includes(c.v)?20:+c.v;
+/* ctx: {nextCount, minOpponentCount, difficulty}. Returns {index, colour} or null to draw. */
+function unoBotChoose(hand,top,color,ctx){
+  ctx=ctx||{};
+  const diff=ctx.difficulty||getDifficulty();
+  const playable=hand.map((c,i)=>({c,i})).filter(x=>unoPlayable(x.c,top,color));
+  if(!playable.length)return null;
+  const nextCount=ctx.nextCount==null?7:ctx.nextCount;
+  const danger=nextCount<=2;               // next player about to win
+  const scored=playable.map(({c,i})=>{
+    let s=unoCardPoints(c);                // dump high-value cards
+    const colourAfter=c.c==="wild"?unoWildColour(hand):c.c;
+    s+=hand.filter(x=>x.c===colourAfter).length*4; // stay in own majority colour
+    if(c.v==="+4")s+=danger?200:(hand.length<=2?60:-75);   // hold +4 until needed
+    if(c.v==="wild")s+=danger?40:-55;                       // hold wild too
+    if(c.v==="+2")s+=danger?150:25;
+    if(c.v==="skip")s+=danger?130:20;
+    if(c.v==="reverse")s+=danger?110:15;   // reverse away from a near-winner
+    if(hand.length===1)s+=500;             // go out now
+    if(diff==="normal")s+=Math.random()*35; // normal bots still slip up
+    return {index:i,colour:colourAfter,score:s};
+  }).sort((a,b)=>b.score-a.score);
+  return {index:scored[0].index,colour:scored[0].colour};
+}
 function renderUno(el,onScore){
   let deck,hands,discard,color,turn,dir,over,choosingColor=null;
   let winner=-1,dealAnim=false,lastDiscard=0;
@@ -234,10 +340,14 @@ function renderUno(el,onScore){
   function botTurn(){
     if(over||turn===0)return;
     setTimeout(()=>{if(over)return;const p=turn,hand=hands[p];
-      let i=hand.findIndex(c=>unoPlayable(c,top(),color));
-      if(i<0){drawCard(p,1);i=hand.length-1;
-        if(!unoPlayable(hand[i],top(),color)){advance(1);draw();botTurn();return;}}
-      play(p,i);
+      const next=((p+dir)%4+4)%4;
+      const ctx={nextCount:hands[next].length,
+        minOpponentCount:Math.min(...hands.filter((_,x)=>x!==p).map(h=>h.length))};
+      let choice=unoBotChoose(hand,top(),color,ctx);
+      if(!choice){drawCard(p,1);
+        choice=unoBotChoose(hand,top(),color,ctx);
+        if(!choice){advance(1);draw();botTurn();return;}}
+      play(p,choice.index,choice.colour);
     },650);
   }
   function doDraw(){
@@ -259,7 +369,7 @@ function renderUno(el,onScore){
       const mid=(hands[0].length-1)/2;
       return '<button class="pcard uno uno-'+c.c+(playable?" playable":"")+(dealAnim?" deal-in":"")
         +'" data-i="'+i+'" data-label="'+label(c)+'" style="--rot:'+((i-mid)*3.2).toFixed(1)+'deg;--lift:'
-        +(Math.abs(i-mid)*2.2).toFixed(1)+'px;--delay:'+(i*45)+'ms" '
+        +(Math.abs(i-mid)*2.2).toFixed(1)+'px;animation-delay:'+(i*45)+'ms" '
         +(playable?"":"disabled")+">"+'<span class="uno-oval"><span>'+label(c)+"</span></span></button>";
     }).join("");
     el.innerHTML='<div class="game-scene uno-scene">'
@@ -311,10 +421,20 @@ const SUITS=["♠","♥","♦","♣"],RANKS=["A","2","3","4","5","6","7","8","9"
 function shanDeck(){const d=[];for(const s of SUITS)for(const r of RANKS)d.push({s,r});return shuffle(d);}
 const cardVal=c=>c.r==="A"?1:["10","J","Q","K"].includes(c.r)?0:+c.r;
 const handVal=h=>h.reduce((a,c)=>a+cardVal(c),0)%10;
+/* Optimal-ish draw/stand: natural 8/9 and 6-7 stand, 0-5 draw (third card
+   can only help win-rate there). No betting round exists in this build —
+   stakes are fixed 10 pts per bot — so strength play is draw/stand only. */
+function shanBotDraw(hand,difficulty){
+  if(hand.length>=3)return false;
+  const v=handVal(hand),diff=difficulty||getDifficulty();
+  if(v>=8)return false;                    // natural — never draw
+  if(diff==="normal")return v<=4||(v===5&&Math.random()<0.7);
+  return v<=5;                             // hard: textbook threshold
+}
 function renderShan(el,onScore){
   let points=100,deck,player,bots,phase="idle",result="",round=0,lastDelta=null,dealAnim=false;
   const cardHtml=(c,i)=>'<span class="pcard playing-card '+("♥♦".includes(c.s)?"red":"black")
-    +(dealAnim?" deal-in":"")+'" style="--delay:'+((i||0)*90)+'ms">'
+    +(dealAnim?" deal-in":"")+'" style="animation-delay:'+((i||0)*90)+'ms">'
     +'<span class="card-corner">'+c.r+"<br>"+c.s+'</span><span class="card-pip">'+c.s+"</span>"
     +'<span class="card-corner flip">'+c.r+"<br>"+c.s+"</span></span>";
   const miniCards=h=>'<span class="mini-cards">'+h.map(c=>
@@ -330,7 +450,7 @@ function renderShan(el,onScore){
   }
   function finish(){
     phase="done";
-    bots=bots.map(h=>{while(handVal(h)<=5&&h.length<3)h.push(deck.pop());return h;});
+    bots=bots.map(h=>{while(shanBotDraw(h))h.push(deck.pop());return h;});
     const pv=handVal(player);let delta=0;
     const lines=bots.map((h,i)=>{const bv=handVal(h);
       if(pv>bv){delta+=10;return t("shan_bot_win",{n:i+1,v:bv});}
@@ -388,9 +508,10 @@ function renderShan(el,onScore){
   draw();
 }
 
-const Games={renderChess,renderUno,renderShan,
-  _chess:{chessInit,legalMoves,applyMove,chessBotMove,attacked},
-  _uno:{unoDeck,unoPlayable},_shan:{shanDeck,handVal}};
+const Games={renderChess,renderUno,renderShan,getDifficulty,setDifficulty,
+  _chess:{chessInit,legalMoves,applyMove,chessBotMove,attacked,evaluatePos},
+  _uno:{unoDeck,unoPlayable,unoBotChoose,unoWildColour},
+  _shan:{shanDeck,handVal,shanBotDraw}};
 if(typeof window!=="undefined")window.Games=Games;
 if(typeof module!=="undefined"&&module.exports)module.exports=Games;
 })();
