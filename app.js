@@ -92,7 +92,7 @@ window.onLangChange=()=>{ applyI18n(); if(DEMO)renderDemoAccounts();
   renderNotifications(); renderNotifPerm(); fillStatusOptions();
   $("pageTitle").textContent=t(VIEW_TITLES[currentView]||"nav_dashboard");
   if(me){renderAll(); fillPriorityOptions();
-    if(!$("taskModal").classList.contains("hidden")){renderTaskModalMeta();renderRevisionHistory();renderQcPanel();}
+    if(!$("taskModal").classList.contains("hidden")){renderTaskModalMeta();renderRevisionHistory();renderQcPanel();renderFinalPanel();}
     if(currentReport&&!$("reportModal").classList.contains("hidden"))renderDailyReport();}
   const g=document.querySelector("#gameTabs [data-game].active-game");
   if(g&&currentView==="games")g.click(); };
@@ -160,13 +160,13 @@ function demoSeed(){
     tasks:[
       {id:uid(),title:"Demo: Christmas static post",client_name:"Demo Client A",visual_caption:"Merry Christmas — 20% off (demo)",content_directions:"Warm festive visual, product in centre (demo)",
        status:"content",priority:"high",assignee_id:"demo-content",created_by:"demo-account",
-       deadline:new Date(t+2*day).toISOString(),attachment_url:"",revision_count:0,created_at:nowISO()},
+       deadline:new Date(t+2*day).toISOString(),attachment_url:"",revision_count:0,final_result:null,final_history:[],created_at:nowISO()},
       {id:uid(),title:"Demo: Product carousel design",client_name:"Demo Client B",visual_caption:"5 slides (demo)",content_directions:"Carousel: hook, benefits, CTA (demo)",
        status:"graphic",priority:"normal",assignee_id:"demo-graphic",created_by:"demo-account",
-       deadline:new Date(t+3*day).toISOString(),attachment_url:"",revision_count:1,created_at:nowISO()},
+       deadline:new Date(t+3*day).toISOString(),attachment_url:"",revision_count:1,final_result:null,final_history:[],created_at:nowISO()},
       {id:uid(),title:"Demo: Monthly report deck",client_name:"Demo Client A",visual_caption:"",content_directions:"Monthly results summary (demo)",
        status:"review",priority:"urgent",assignee_id:"demo-account",created_by:"demo-owner",
-       deadline:new Date(t+day).toISOString(),attachment_url:"",revision_count:0,created_at:nowISO()}],
+       deadline:new Date(t+day).toISOString(),attachment_url:"",revision_count:0,final_result:null,final_history:[],created_at:nowISO()}],
     comments:[],attendance:[],scores:[],daily_reports:[],
     notifications:[{id:uid(),type:"welcome",title_key:"notif_welcome_title",
       body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}],
@@ -189,7 +189,11 @@ function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
       if(x.content_directions==null)x.content_directions=x.brief||x.description||"";
       if(!Array.isArray(x.revisions))x.revisions=[];
       if(x.revision_count==null)x.revision_count=x.revisions.length;
-      if(!x.qc_status)x.qc_status="pending";});
+      if(!x.qc_status)x.qc_status="pending";
+      if(!x.created_by)x.created_by=d.profiles.some(p=>p.id==="demo-account")
+        ?"demo-account":DEMO_ADMIN.profileId;
+      if(x.final_result===undefined)x.final_result=null;
+      if(!Array.isArray(x.final_history))x.final_history=[];});
     if(!Array.isArray(d.notifications))d.notifications=
       [{id:uid(),type:"welcome",title_key:"notif_welcome_title",
         body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}];
@@ -213,7 +217,9 @@ const NOTIF_ICONS={
   meeting:'<rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-3.5v11L15 14"/>',
   task:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="5" height="13" rx="1.5"/>',
   attendance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  report:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/>'};
+  report:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/>',
+  final:'<path d="m21 8-9-5-9 5v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
+  final_received:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/>'};
 function notifIcon(type){
   const paths=NOTIF_ICONS[type]||NOTIF_ICONS.welcome;
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;}
@@ -271,6 +277,14 @@ async function openNotification(id){
   $("notifPanel").classList.add("hidden");
   $("notifBtn").setAttribute("aria-expanded","false");
   if(n.type==="report"){openDailyReport(n.report_slot);return;}
+  if(n.type==="final"||n.type==="final_received"){
+    showView("dashboard");await loadAll();
+    const panel=$("finalInboxPanel");
+    if(panel){panel.scrollIntoView?.({behavior:"smooth",block:"start"});
+      const item=n.task_id&&panel.querySelector(`[data-final-item="${n.task_id}"]`);
+      if(item){item.classList.add("highlight");
+        setTimeout(()=>item.classList.remove("highlight"),2400);}}
+    return;}
   if(n.type==="chat"||n.type==="meeting"){
     if(n.channel_id)currentChannel=n.channel_id;
     showView("chat");await loadAll();return;}
@@ -584,7 +598,22 @@ async function afterLogin(user){
         const cached=tasks.find(x=>x.id===row.id);
         const prevStatus=(oldRow&&oldRow.status)||(cached&&cached.status);
         const prevAssignee=(oldRow&&"assignee_id" in oldRow)?oldRow.assignee_id:(cached&&cached.assignee_id);
-        if(prevStatus&&row.status!==prevStatus)
+        const prevFinal=(cached&&cached.final_result)||null;
+        const newFinal=row.final_result||null;
+        if(newFinal&&newFinal.delivered_to===me.id
+           &&newFinal.delivered_at&&newFinal.delivered_at!==(prevFinal&&prevFinal.delivered_at))
+          addNotification({type:"final",title_key:"notif_final_title",
+            title_vars:{brand:row.client_name||row.title},
+            body:row.title+(newFinal.note?" — "+newFinal.note:""),
+            view:"dashboard",task_id:row.id,recipient_id:me.id,
+            source_id:"final-"+row.id+"-"+newFinal.delivered_at});
+        else if(newFinal&&newFinal.delivered_by===me.id&&newFinal.received_at
+           &&newFinal.received_at!==(prevFinal&&prevFinal.received_at))
+          addNotification({type:"final_received",title_key:"notif_final_received_title",
+            title_vars:{brand:row.client_name||row.title},body:row.title,
+            view:"dashboard",task_id:row.id,recipient_id:me.id,
+            source_id:"final-received-"+row.id+"-"+newFinal.received_at});
+        else if(prevStatus&&row.status!==prevStatus)
           addNotification({type:"task",title_key:"notif_task_status",
             title_vars:{status:statusLabel(row.status)},body:row.title,
             view:"tasks",task_id:row.id,
@@ -641,6 +670,7 @@ function renderDashboard(){
       ${myAtt.check_out?" · "+t("dash_checked_out",{time:"<b>"+fmtDT(myAtt.check_out)+"</b>"}):" · "+t("dash_working")}`
     :t("dash_not_in");
   $("dashActivity").innerHTML=activity.slice(0,8).map(actHtml).join("")||"<p class='muted'>"+t("no_activity")+"</p>";
+  renderFinalInbox();
 }
 function actHtml(a){return `<div class="act"><b>${esc(nameOf(a.actor_id))}</b>
   <span class="role-pill">${esc(ROLES[roleOf(a.actor_id)]||"")}</span> ${esc(a.detail)}
@@ -697,6 +727,9 @@ function cardHtml(task){
         :task.qc_status==="passed"?`<span class="label-chip qc-chip qc-passed">QC ✓</span>`
         :task.qc_status==="failed"?`<span class="label-chip qc-chip qc-failed">QC ✕</span>`:""}
       ${(task.status==="revise"||task.revision_count)?`<span class="label-chip revision-chip">${esc(t("revision_badge",{n:task.revision_count||0}))}</span>`:""}
+      ${task.final_result?(task.final_result.received_at
+        ?`<span class="label-chip final-chip received">${esc(t("final_received_badge"))}</span>`
+        :`<span class="label-chip final-chip">${esc(t("final_badge"))}</span>`):""}
     </div>
     <div class="card-title">${esc(task.title)}</div>
     ${task.visual_caption?`<div class="card-visual-caption">${esc(task.visual_caption)}</div>`:""}
@@ -705,6 +738,9 @@ function cardHtml(task){
       <div class="card-badges">${dueBadge(task)}
         ${nComments?`<span class="card-badge" title="${esc(t("comments_count",{n:nComments}))}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>${nComments}</span>`:""}
+        ${task.final_result?.link?`<a class="card-badge final-link-badge" href="${esc(task.final_result.link)}"
+          target="_blank" rel="noopener" data-final-link="${task.id}" title="${esc(t("final_open"))}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>${esc(t("final_result"))}</a>`:""}
         ${task.attachment_url?`<span class="card-badge" title="${esc(t("attachment"))}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>`:""}
       </div>
@@ -787,6 +823,10 @@ function bindBoard(){
       if(id)await moveTask(id,listEl.dataset.list,beforeId);
     });
   });
+  board.querySelectorAll("[data-final-link]").forEach(a=>a.onclick=e=>{
+    e.stopPropagation();
+    const task=tasks.find(x=>x.id===a.dataset.finalLink);
+    if(task)markFinalOpened(task);});
   board.querySelectorAll("[data-add-card]").forEach(btn=>btn.onclick=()=>{
     openComposer=btn.dataset.addCard;composerDraft="";renderBoard();
     const input=board.querySelector("[data-composer-input]");input?.focus();
@@ -822,6 +862,9 @@ async function updateTaskFields(task,payload,detail,opts={}){
     payload={...payload,completed_at:nowISO()};
   if(payload.status==="posted"&&task.status!=="posted"&&!payload.posted_at)
     payload={...payload,posted_at:nowISO()};
+  if(payload.status==="revise"&&task.final_result&&!("final_result" in payload)){
+    const revs=payload.revisions||task.revisions||[];
+    payload={...payload,...supersededFinalPayload(task,revs.length?revs[revs.length-1].note:"")};}
   if(DEMO){const d=demoDB();const row=d.tasks.find(x=>x.id===task.id);
     if(!row)return false;
     const oldStatus=row.status,oldAssignee=row.assignee_id;
@@ -851,7 +894,9 @@ async function createTask(payload){
     .map(x=>Number(x.sort_order)||0))+1000;
   if(DEMO){const d=demoDB();
     const row={id:uid(),...payload,sort_order:sortOrder,created_by:me.id,
-      revision_count:0,revisions:[],created_at:nowISO()};
+      revision_count:0,revisions:[],final_result:null,final_history:[],
+      final_delivered_at:null,final_received_at:null,final_received_by:null,
+      created_at:nowISO()};
     d.tasks.push(row);demoSave(d);
     addNotification(payload.assignee_id&&payload.assignee_id!==me.id
       ?{type:"task",title_key:"notif_task_assigned",
@@ -908,7 +953,7 @@ async function openTask(task){
   renderTaskModalMeta(task);
   $("deleteTaskBtn").style.display=task&&(me.role==="owner"||task.created_by===me.id)?"":"none";
   $("revisionForm").classList.add("hidden");$("revNote").value="";$("revError").textContent="";
-  renderRevisionHistory(task);renderQcPanel(task);
+  renderRevisionHistory(task);renderQcPanel(task);renderFinalPanel(task);
   $("taskModal").classList.remove("hidden");
   await renderComments();
 }
@@ -920,6 +965,12 @@ function renderTaskModalMeta(task=editingTask){
   $("taskModalLabels").innerHTML=
     `${task?.client_name?`<span class="label-chip" style="background:${hashColour(task.client_name)}">${esc(task.client_name)}</span>`:""}
      <span class="label-chip pri-chip pri-${esc(task?.priority||"normal")}">${esc(priLabel(task?.priority))}</span>`;
+  const creatorEl=$("taskModalCreator");
+  if(creatorEl)creatorEl.innerHTML=task?.created_by
+    ?`<span class="member-line">${avatarHtml(task.created_by)} ${esc(nameOf(task.created_by))}
+       <span class="role-pill">${esc(ROLES[roleOf(task.created_by)]||"")}</span></span>
+       ${task.client_name?`<div class="muted small">${esc(task.client_name)}</div>`:""}`
+    :`<span class="muted small">—</span>`;
   $("taskModalMember").innerHTML=task?.assignee_id
     ?`<span class="member-line">${avatarHtml(task.assignee_id)} ${esc(nameOf(task.assignee_id))}</span>`
     :`<span class="muted small">${t("unassigned")}</span>`;
@@ -1211,6 +1262,14 @@ function buildDailyReport(slot,now=new Date()){
   const overdue=tasks.filter(x=>x.deadline&&new Date(x.deadline)<now
     &&!["posted","done"].includes(x.status));
   const awaitingQc=tasks.filter(x=>x.status==="review");
+  const finalsToday=[];
+  tasks.forEach(x=>{
+    if(x.final_result&&isYangonDay(x.final_result.delivered_at,date))
+      finalsToday.push({task:x,final:x.final_result,superseded:false});
+    (x.final_history||[]).forEach(f=>{
+      if(isYangonDay(f.delivered_at,date))
+        finalsToday.push({task:x,final:f,superseded:true});});});
+  finalsToday.sort((a,b)=>new Date(b.final.delivered_at)-new Date(a.final.delivered_at));
   const qcPassedToday=tasks.filter(x=>x.qc_status==="passed"&&isYangonDay(x.qc_at,date));
   const qcFailedToday=[];
   const revisionsToday=[];
@@ -1236,10 +1295,10 @@ function buildDailyReport(slot,now=new Date()){
       in_progress:inProgress.length,overdue:overdue.length,
       revisions:revisionsToday.length,in_revise:inRevise.length,
       qc_passed:qcPassedToday.length,qc_failed:qcFailedToday.length,
-      awaiting_qc:awaitingQc.length,
+      awaiting_qc:awaitingQc.length,finals:finalsToday.length,
       checked_in:attToday.length,team_total:team.length,late:late.length,
       messages:messagesToday},
-    doneToday,postedToday,inProgress,inRevise,overdue,revisionsToday,awaitingQc,qcPassedToday,qcFailedToday,
+    doneToday,postedToday,inProgress,inRevise,overdue,revisionsToday,awaitingQc,qcPassedToday,qcFailedToday,finalsToday,
     byStatus,perPerson,activityToday};
 }
 function loadReportHistory(){
@@ -1266,7 +1325,7 @@ function renderDailyReport(){
   $("reportGenerated").textContent=t("report_generated",{time:fmtDT(r.generated_at)});
   const cards=[[c.done,t("report_done_today")],[c.posted,t("report_posted_today")],
     [c.in_progress,t("report_in_progress")],[c.overdue,t("report_overdue")],
-    [c.revisions,t("report_revisions_today")],
+    [c.revisions,t("report_revisions_today")],[c.finals||0,t("report_finals_today")],
     [c.checked_in+" / "+c.team_total,t("report_checked_in")],
     [c.late,t("report_late")]];
   const list=(items)=>items.length?`<ul class="report-list">${items.map(reportTaskLine).join("")}</ul>`
@@ -1277,6 +1336,12 @@ function renderDailyReport(){
       `<div class="stat"><b>${n}</b><span>${esc(l)}</span></div>`).join("")}</div>
     <p class="muted small">${esc(t("report_messages",{n:c.messages}))}</p>
     <h4>${esc(t("report_done_list"))}</h4>${list([...r.doneToday,...r.postedToday])}
+    <h4>${esc(t("report_finals_list"))} (${c.finals||0})</h4>
+    ${(r.finalsToday&&r.finalsToday.length)?`<ul class="report-list">${r.finalsToday.map(({task:x,final:f,superseded})=>`
+      <li><strong>${esc(x.client_name||x.title)}</strong> → ${esc(nameOf(f.delivered_to||x.created_by))}
+      <span class="muted">· ${esc(x.title)} · ${esc(t("final_delivered_by",{name:nameOf(f.delivered_by),time:fmtDT(f.delivered_at)}))}${superseded?" · "+esc(t("final_superseded")):""}${f.received_at?" · "+esc(t("final_received_badge")):""}</span>
+      ${f.link?`<br><a href="${esc(f.link)}" target="_blank" rel="noopener">${esc(f.link)}</a>`:""}</li>`).join("")}</ul>`
+      :`<p class="muted">${esc(t("report_none"))}</p>`}
     <h4>${esc(t("report_in_revise"))} (${c.in_revise})</h4>${list(r.inRevise)}
     <h4>${esc(t("report_qc"))}</h4>
     <p>${esc(t("report_qc_line",{passed:c.qc_passed,failed:c.qc_failed,awaiting:c.awaiting_qc}))}</p>
@@ -1333,7 +1398,7 @@ function buildReportText(r=currentReport){
     `${reportSlotLabel(r.slot)} · ${r.date}`,
     t("report_generated",{time:fmtDT(r.generated_at)}),"",
     `${t("report_done_today")}: ${c.done} · ${t("report_posted_today")}: ${c.posted} · ${t("report_in_progress")}: ${c.in_progress} · ${t("report_overdue")}: ${c.overdue}`,
-    `${t("report_revisions_today")}: ${c.revisions} · ${t("report_in_revise")}: ${c.in_revise}`,
+    `${t("report_revisions_today")}: ${c.revisions} · ${t("report_in_revise")}: ${c.in_revise} · ${t("report_finals_today")}: ${c.finals||0}`,
     t("report_qc_line",{passed:c.qc_passed,failed:c.qc_failed,awaiting:c.awaiting_qc}),
     `${t("report_checked_in")}: ${c.checked_in}/${c.team_total} · ${t("report_late")}: ${c.late}`,
     t("report_messages",{n:c.messages}),"",
@@ -1341,6 +1406,10 @@ function buildReportText(r=currentReport){
     ...([...r.doneToday,...r.postedToday].length
       ?[...r.doneToday,...r.postedToday].map(x=>line(x)
         +(x.visual_caption?` — ${t("f_visual_caption")}: ${x.visual_caption}`:""))
+      :["- "+t("report_none")]),"",
+    t("report_finals_list"),
+    ...((r.finalsToday&&r.finalsToday.length)?r.finalsToday.map(({task:x,final:f,superseded})=>
+      `- ${x.client_name||x.title} → ${nameOf(f.delivered_to||x.created_by)} · ${x.title} · ${f.link||""}${superseded?" ("+t("final_superseded")+")":""}`)
       :["- "+t("report_none")]),"",
     ...sec(t("report_in_revise"),r.inRevise),
     ...sec(t("report_inprogress_list"),r.inProgress),
@@ -1390,10 +1459,242 @@ function startReportScheduler(){
 window.DailyReport={buildDailyReport,buildReportText,checkReportSchedule,
   openDailyReport,yangonParts,REPORT_SLOTS};
 
+
+/* ---------------- FINAL RESULT DELIVERY ----------------
+   Creative (Content/Graphic) or Owner delivers the brand's final result
+   to the Account person who created the task (created_by). That Account
+   person gets the notification + Dashboard inbox item, then confirms
+   receipt or requests a revision (which supersedes the final). */
+function brandOf(task){return task?.client_name||task?.title||"Brand";}
+function canDeliverFinal(task){
+  return !!me&&!!task&&["content","graphic","owner"].includes(me.role)
+    &&["approve","posted","done"].includes(task.status)&&!task.final_result;}
+function canConfirmFinal(task){
+  const f=task?.final_result;
+  return !!me&&!!f&&!f.received_at
+    &&(f.delivered_to===me.id||task.created_by===me.id
+       ||(!f.delivered_to&&me.role==="owner"));}
+function finalVisibleToMe(task){
+  const f=task?.final_result;
+  return !!me&&!!f&&(me.role==="owner"||f.delivered_to===me.id
+    ||task.created_by===me.id);}
+function finalIsUnread(task){
+  const f=task?.final_result;
+  return !!f&&!f.opened_at&&!f.received_at;}
+function supersededFinalPayload(task,reason=""){
+  if(!task?.final_result)return {};
+  return {final_result:null,
+    final_history:[...(task.final_history||[]),
+      {...task.final_result,superseded_at:nowISO(),superseded_by:me?me.id:null,
+       superseded_reason:reason||""}],
+    final_delivered_at:null,final_received_at:null,final_received_by:null};}
+function resolveTask(taskOrId){
+  if(!taskOrId)return null;
+  if(typeof taskOrId==="string")return tasks.find(x=>x.id===taskOrId)||null;
+  return tasks.find(x=>x.id===taskOrId.id)||taskOrId;}
+function validFinalLink(link){
+  try{const u=new URL(link);return u.protocol==="http:"||u.protocol==="https:";}
+  catch(e){return false;}}
+async function deliverFinalResult(taskOrId,link,note=""){
+  const task=resolveTask(taskOrId);
+  if(!task||!canDeliverFinal(task))return {ok:false,error:"final_not_ready"};
+  const cleanLink=String(link||"").trim();
+  if(!cleanLink)return {ok:false,error:"final_link_required"};
+  if(!validFinalLink(cleanLink))return {ok:false,error:"final_link_invalid"};
+  const deliveredTo=task.created_by||null;
+  const final={link:cleanLink,note:String(note||"").trim(),
+    delivered_by:me.id,delivered_at:nowISO(),delivered_to:deliveredTo,
+    opened_at:null,opened_by:null,received_at:null,received_by:null};
+  const ok=await updateTaskFields(task,
+    {status:"done",final_result:final,final_history:task.final_history||[],
+     final_delivered_at:final.delivered_at,final_received_at:null,
+     final_received_by:null},
+    "Final result ပို့: "+brandOf(task)+" — "+task.title+" → "+nameOf(deliveredTo),
+    {silentNotif:true});
+  if(!ok)return {ok:false,error:"save_failed"};
+  /* Demo is one browser, so show the Account notification here too;
+     real mode: only the Account creator's device notifies (realtime),
+     unless the deliverer is also the creator. */
+  if(DEMO||deliveredTo===me.id)
+    addNotification({type:"final",title_key:"notif_final_title",
+      title_vars:{brand:brandOf(task)},
+      body:task.title+(final.note?" — "+final.note:""),
+      view:"dashboard",task_id:task.id,recipient_id:deliveredTo});
+  toast(t("final_delivered_toast"));
+  await loadAll();
+  return {ok:true,task:resolveTask(task.id)};
+}
+async function confirmFinalReceived(taskOrId){
+  const task=resolveTask(taskOrId);
+  if(!task||!canConfirmFinal(task))return {ok:false,error:"final_waiting_received"};
+  const at=nowISO();
+  const final={...task.final_result,received_at:at,received_by:me.id,
+    opened_at:task.final_result.opened_at||at,opened_by:task.final_result.opened_by||me.id};
+  const ok=await updateTaskFields(task,
+    {final_result:final,final_received_at:at,final_received_by:me.id},
+    "Final result လက်ခံရရှိ: "+brandOf(task)+" — "+task.title,
+    {silentNotif:true});
+  if(!ok)return {ok:false,error:"save_failed"};
+  if(DEMO||final.delivered_by===me.id)
+    addNotification({type:"final_received",title_key:"notif_final_received_title",
+      title_vars:{brand:brandOf(task)},body:task.title,
+      view:"dashboard",task_id:task.id,recipient_id:final.delivered_by});
+  toast(t("final_received_toast"));
+  await loadAll();
+  return {ok:true,task:resolveTask(task.id)};
+}
+async function markFinalOpened(taskOrId){
+  const task=resolveTask(taskOrId),f=task?.final_result;
+  if(!task||!f||f.opened_at||f.received_at)return false;
+  if(!(f.delivered_to===me.id||task.created_by===me.id))return false;
+  const ok=await updateTaskFields(task,
+    {final_result:{...f,opened_at:nowISO(),opened_by:me.id}},null,
+    {silentNotif:true});
+  if(!ok)return false;
+  await loadAll();
+  if(editingTask&&editingTask.id===task.id){
+    editingTask=resolveTask(task.id);renderFinalPanel(editingTask);}
+  return true;
+}
+async function requestRevisionFromFinal(taskOrId){
+  const task=resolveTask(taskOrId);if(!task)return false;
+  if(!editingTask||editingTask.id!==task.id||$("taskModal").classList.contains("hidden"))
+    await openTask(task);
+  $("revisionForm").classList.remove("hidden");
+  $("revNote").focus();
+  return true;
+}
+function finalMetaLines(task){
+  const f=task.final_result;if(!f)return "";
+  return `<div class="final-meta">
+    <span>${esc(t("final_delivered_by",{name:nameOf(f.delivered_by),time:fmtDT(f.delivered_at)}))}</span>
+    <span>${esc(t("final_delivered_to",{name:nameOf(f.delivered_to||task.created_by)}))}</span>
+    <span class="${f.received_at?"ok":"muted"}">${f.received_at
+      ?esc(t("final_received_by",{name:nameOf(f.received_by),time:fmtDT(f.received_at)}))
+      :esc(t("final_waiting_received"))}</span>
+  </div>`;
+}
+function renderFinalInbox(){
+  const box=$("finalInbox");if(!box||!me)return;
+  const items=tasks.filter(finalVisibleToMe)
+    .sort((a,b)=>new Date(b.final_result.delivered_at)-new Date(a.final_result.delivered_at))
+    .slice(0,10);
+  const unread=items.filter(finalIsUnread).length;
+  const countEl=$("finalInboxCount");
+  if(countEl){countEl.textContent=unread?t("final_unread_count",{n:unread}):"";
+    countEl.classList.toggle("hidden",!unread);}
+  box.innerHTML=items.length?items.map(task=>{
+    const f=task.final_result,unreadItem=finalIsUnread(task);
+    return `<article class="final-item ${unreadItem?"unread":""}" data-final-item="${task.id}">
+      <div class="final-item-main">
+        <div class="card-labels">
+          <span class="label-chip" style="background:${hashColour(brandOf(task))}">${esc(brandOf(task))}</span>
+          ${f.received_at?`<span class="label-chip final-chip received">${esc(t("final_received_badge"))}</span>`
+            :`<span class="label-chip final-chip">${esc(t("final_badge"))}</span>`}
+          ${unreadItem?'<span class="notif-dot" aria-hidden="true"></span>':""}
+        </div>
+        <strong>${esc(task.title)}</strong>
+        ${f.note?`<p class="final-note">${esc(f.note)}</p>`:""}
+        ${finalMetaLines(task)}
+      </div>
+      <div class="final-item-actions">
+        <a class="btn primary small-btn" href="${esc(f.link)}" target="_blank" rel="noopener"
+          data-final-open="${task.id}">${esc(t("final_open"))}</a>
+        <button type="button" class="btn ghost small-btn" data-final-task="${task.id}">${esc(t("final_open_task"))}</button>
+        ${canConfirmFinal(task)?`<button type="button" class="btn dark small-btn"
+          data-final-confirm="${task.id}">${esc(t("final_confirm_received"))}</button>`:""}
+        ${!f.received_at&&(task.created_by===me.id||canRequestRevision(task))
+          ?`<button type="button" class="btn ghost small-btn"
+            data-final-revision="${task.id}">${esc(t("revision_btn"))}</button>`:""}
+      </div>
+    </article>`;}).join("")
+    :`<p class="muted">${esc(t("final_inbox_empty"))}</p>`;
+  box.querySelectorAll("[data-final-open]").forEach(a=>a.onclick=()=>{
+    const task=tasks.find(x=>x.id===a.dataset.finalOpen);
+    if(task)markFinalOpened(task);});
+  box.querySelectorAll("[data-final-task]").forEach(b=>b.onclick=async()=>{
+    const task=tasks.find(x=>x.id===b.dataset.finalTask);if(!task)return;
+    await markFinalOpened(task);
+    openTask(resolveTask(task.id));});
+  box.querySelectorAll("[data-final-confirm]").forEach(b=>b.onclick=()=>
+    confirmFinalReceived(b.dataset.finalConfirm));
+  box.querySelectorAll("[data-final-revision]").forEach(b=>b.onclick=()=>
+    requestRevisionFromFinal(b.dataset.finalRevision));
+  box.querySelectorAll("[data-final-item]").forEach(item=>item.onclick=async e=>{
+    if(e.target.closest("a,button"))return;
+    const task=tasks.find(x=>x.id===item.dataset.finalItem);if(!task)return;
+    await markFinalOpened(task);
+    openTask(resolveTask(task.id));});
+}
+function renderFinalPanel(task=editingTask){
+  const box=$("finalResultPanel");if(!box)return;
+  if(!task){box.innerHTML="";return;}
+  const f=task.final_result,history=task.final_history||[];
+  let html=`<h4>${esc(t("final_result"))}</h4>
+    <p class="muted small">${esc(brandOf(task))} · ${esc(t("created_by_account"))}: ${esc(nameOf(task.created_by))}</p>`;
+  if(f){
+    html+=`<div class="final-delivered">
+      <span class="label-chip final-chip ${f.received_at?"received":""}">${esc(t(f.received_at?"final_received_badge":"final_badge"))}</span>
+      <a class="final-link" href="${esc(f.link)}" target="_blank" rel="noopener"
+        data-final-panel-open>${esc(f.link)}</a>
+      ${f.note?`<p class="final-note">${esc(f.note)}</p>`:""}
+      ${finalMetaLines(task)}
+      <div class="row wrap gap">
+        <a class="btn primary small-btn" href="${esc(f.link)}" target="_blank" rel="noopener"
+          data-final-panel-open>${esc(t("final_open"))}</a>
+        ${canConfirmFinal(task)?`<button type="button" class="btn dark small-btn"
+          id="finalConfirmBtn">${esc(t("final_confirm_received"))}</button>`:""}
+        ${!f.received_at&&(task.created_by===me.id||canRequestRevision(task))
+          ?`<button type="button" class="btn ghost small-btn"
+            id="finalRevisionBtn">${esc(t("revision_btn"))}</button>`:""}
+      </div></div>`;
+  }else if(canDeliverFinal(task)){
+    html+=`<p class="muted small">${esc(t("final_deliver_hint",{name:nameOf(task.created_by)}))}</p>
+      <label><span>${esc(t("final_link"))}</span>
+        <input id="finalLinkInput" placeholder="${esc(t("final_link_ph"))}"></label>
+      <label><span>${esc(t("final_note"))}</span>
+        <textarea id="finalNoteInput" rows="2" placeholder="${esc(t("final_note_ph"))}"></textarea></label>
+      <p id="finalError" class="error" role="alert"></p>
+      <button type="button" id="deliverFinalBtn" class="btn primary">${esc(t("final_deliver"))}</button>`;
+  }else{
+    html+=`<p class="muted small">${esc(t("final_not_ready",{name:nameOf(task.created_by)}))}</p>`;
+  }
+  if(history.length)
+    html+=`<h5>${esc(t("final_history"))}</h5>`+history.slice().reverse().map(h=>`
+      <div class="final-history-entry">
+        <span class="label-chip revision-chip">${esc(t("final_superseded"))}</span>
+        <a href="${esc(h.link||"#")}" target="_blank" rel="noopener">${esc(h.link||"")}</a>
+        <small class="muted">${esc(t("final_delivered_by",
+          {name:nameOf(h.delivered_by),time:fmtDT(h.delivered_at)}))}
+          · ${esc(t("final_delivered_to",{name:nameOf(h.delivered_to||task.created_by)}))}</small>
+        ${h.note?`<p class="final-note">${esc(h.note)}</p>`:""}
+      </div>`).join("");
+  box.innerHTML=html;
+  box.querySelectorAll("[data-final-panel-open]").forEach(a=>a.onclick=()=>
+    markFinalOpened(task));
+  const deliverBtn=$("deliverFinalBtn");
+  if(deliverBtn)deliverBtn.onclick=async()=>{
+    const res=await deliverFinalResult(task.id,
+      $("finalLinkInput").value,$("finalNoteInput").value);
+    if(!res.ok){const err=$("finalError");
+      if(err)err.textContent=t(res.error);return;}
+    $("taskModal").classList.add("hidden");};
+  const confirmBtn=$("finalConfirmBtn");
+  if(confirmBtn)confirmBtn.onclick=async()=>{
+    const res=await confirmFinalReceived(task.id);
+    if(res.ok)$("taskModal").classList.add("hidden");};
+  const revisionBtn=$("finalRevisionBtn");
+  if(revisionBtn)revisionBtn.onclick=()=>requestRevisionFromFinal(task.id);
+}
+window.FinalResult={deliverFinalResult,confirmFinalReceived,markFinalOpened,
+  requestRevisionFromFinal,renderFinalInbox,renderFinalPanel,
+  canDeliverFinal,canConfirmFinal,finalVisibleToMe,
+  _setMe:(id)=>{const p=profiles.find(x=>x.id===id);if(p){me=p;renderAll();}return me;}};
+
 /* ---------------- REVISION WORKFLOW ----------------
    Review → Revise (with note, sent back to Content/Graphic) → assignee
    fixes → Resubmit → back to Review. History kept on the task. */
-function canRequestRevision(){return !!me&&["owner","account"].includes(me.role);}
+function canRequestRevision(task=editingTask){return !!me&&(["owner","account"].includes(me.role)||task?.created_by===me.id);}
 function canResubmit(task){
   return !!me&&!!task&&task.status==="revise"
     &&(task.assignee_id===me.id||me.role==="owner");}
@@ -1417,7 +1718,7 @@ function renderRevisionHistory(task=editingTask){
     </div>`).join("")
     :`<p class="muted small">${esc(t("revision_none"))}</p>`;
   const reqBtn=$("revisionBtn"),resBtn=$("resubmitBtn");
-  if(reqBtn)reqBtn.style.display=task&&canRequestRevision()?"":"none";
+  if(reqBtn)reqBtn.style.display=task&&canRequestRevision(task)?"":"none";
   if(resBtn)resBtn.classList.toggle("hidden",!canResubmit(task));
 }
 async function requestRevision(){

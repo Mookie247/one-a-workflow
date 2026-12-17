@@ -872,3 +872,39 @@ tr:last-child td{border-bottom:0}
 .head-toggle{display:inline-flex;align-items:center;gap:7px;margin:0;cursor:pointer;font-weight:700}
 .head-toggle input{width:19px;height:19px;min-height:19px;margin:0;accent-color:var(--prime)}
 .qc-fail-btn{align-self:flex-end}
+
+/* final result delivery to Account creator */
+.final-inbox-panel{margin-bottom:14px}
+.final-inbox-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.final-inbox-head h3{margin:0}
+.final-inbox-count{background:#e7f6f0;color:#0b6b4a;border:1px solid #9fd8c3;
+  border-radius:999px;padding:2px 10px;font-size:.78rem;font-weight:800}
+.final-item{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  border:1px solid var(--line-2);border-radius:14px;padding:14px 16px;margin-top:10px;
+  background:#fff;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.final-item:hover{border-color:#f3b8a6}
+.final-item.unread{border-color:#9fd8c3;background:#f4fbf7}
+.final-item.highlight{border-color:var(--prime);box-shadow:0 0 0 3px rgba(239,67,3,.22)}
+.final-item-main{min-width:min(320px,100%);flex:1}
+.final-item-main .card-labels{align-items:center}
+.final-item-actions{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.final-note{margin:6px 0;color:#4a4541;overflow-wrap:anywhere}
+.final-meta{display:flex;flex-direction:column;gap:2px;color:var(--muted);
+  font-size:.84rem;margin-top:6px}
+.final-chip{background:#12805c!important;color:#fff!important}
+.final-chip.received{background:#0b6b4a!important}
+.final-link-badge{color:#0b6b4a;background:#e7f6f0;text-decoration:none}
+.final-panel{border:1px solid #cdeadd;border-radius:14px;padding:6px 14px 14px;
+  margin:14px 0;background:#fbfefc}
+.final-panel h4{margin:10px 0 6px}
+.final-panel h5{margin:14px 0 6px}
+.final-delivered{display:grid;gap:8px;justify-items:start}
+.final-link{overflow-wrap:anywhere;font-weight:650}
+.final-history-entry{display:grid;gap:4px;justify-items:start;
+  border-top:1px solid var(--line-2);padding:9px 0}
+.notif-final,.notif-final_received{background:#e7f6f0;color:#0b6b4a}
+@media(max-width:720px){
+  .final-item{padding:12px}
+  .final-item-actions{width:100%}
+  .final-item-actions .btn{flex:1 1 auto}
+}

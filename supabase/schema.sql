@@ -72,6 +72,15 @@ alter table public.tasks add column if not exists qc_at timestamptz;
 alter table public.tasks add column if not exists qc_checklist jsonb not null default '{}'::jsonb;
 alter table public.tasks add column if not exists completed_at timestamptz;
 alter table public.tasks add column if not exists posted_at timestamptz;
+-- Final-result delivery: Creative delivers to the Account creator
+-- (tasks.created_by already exists above). final_result holds
+-- {link,note,delivered_by,delivered_at,delivered_to,opened_at,opened_by,
+--  received_at,received_by}; superseded finals move to final_history.
+alter table public.tasks add column if not exists final_result jsonb;
+alter table public.tasks add column if not exists final_history jsonb not null default '[]'::jsonb;
+alter table public.tasks add column if not exists final_delivered_at timestamptz;
+alter table public.tasks add column if not exists final_received_at timestamptz;
+alter table public.tasks add column if not exists final_received_by uuid references public.profiles(id) on delete set null;
 -- status check for databases created before the Revise stage existed:
 alter table public.tasks drop constraint if exists tasks_status_check;
 alter table public.tasks add constraint tasks_status_check

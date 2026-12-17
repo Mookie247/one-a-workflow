@@ -15,10 +15,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261217-2148">
+<link rel="stylesheet" href="styles.css?v=20261217-2152">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=20261217-2148"></script>
-<script src="i18n.js?v=20261217-2148"></script>
+<script src="config.js?v=20261217-2152"></script>
+<script src="i18n.js?v=20261217-2152"></script>
 </head>
 <body>
 <div id="demoBanner" class="demo-banner hidden" data-i18n="demo_banner">DEMO MODE</div>
@@ -161,6 +161,14 @@
       <!-- DASHBOARD -->
       <div class="view" id="view-dashboard">
         <div class="cards" id="dashCards"></div>
+        <section class="panel final-inbox-panel" id="finalInboxPanel">
+          <div class="final-inbox-head">
+            <h3 data-i18n="final_inbox">Final results for you</h3>
+            <span id="finalInboxCount" class="final-inbox-count hidden"></span>
+          </div>
+          <p class="muted small" data-i18n="final_inbox_hint">Creative final results are delivered to the Account person who created the task.</p>
+          <div id="finalInbox"></div>
+        </section>
         <div class="dash-grid">
           <div class="panel"><h3 data-i18n="dash_today">Today</h3><div id="dashToday"></div>
             <h3 class="panel-sub" data-i18n="quick_actions">Quick actions</h3>
@@ -340,6 +348,7 @@
             <textarea id="tContentDirections" rows="4" data-i18n-ph="f_content_directions_ph"></textarea></label>
         </div>
         <label><span data-i18n="f_link">Link</span><input id="tLink" placeholder="https://drive.google.com/…"></label>
+        <div id="finalResultPanel" class="final-panel"></div>
         <hr>
         <h4 data-i18n="comments">Comments</h4><div id="taskComments"></div>
         <div class="row gap"><input id="commentInput" class="grow" data-i18n-ph="comment_ph">
@@ -374,6 +383,10 @@
           <label><span data-i18n="f_priority">Priority</span><select id="tPriority">
             <option value="low"></option><option value="normal" selected></option>
             <option value="high"></option><option value="urgent"></option></select></label>
+        </section>
+        <section>
+          <h5 data-i18n="created_by_account">Created by (Account)</h5>
+          <div id="taskModalCreator"></div>
         </section>
         <section>
           <h5 data-i18n="card_members">Members</h5>
@@ -479,7 +492,7 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="games.js?v=20261217-2148"></script>
-<script src="app.js?v=20261217-2148"></script>
+<script src="games.js?v=20261217-2152"></script>
+<script src="app.js?v=20261217-2152"></script>
 </body>
 </html>
