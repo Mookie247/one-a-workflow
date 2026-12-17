@@ -269,7 +269,11 @@ tr:last-child td{border-bottom:0}
 .channels button.active::before{color:var(--prime)}
 .channels .btn{width:100%;margin-top:8px}
 .chat-main{display:flex;flex-direction:column}
-.chat-main h3{padding-bottom:11px;border-bottom:1px solid var(--line-2)}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:11px;border-bottom:1px solid var(--line-2)}
+.chat-head h3{margin:0}
+.chat-call-actions{display:flex;gap:8px;flex-wrap:wrap}
+.chat-call-actions .call-btn{min-height:44px}
+.chat-call-note{margin:8px 0 0}
 .messages{height:52dvh;min-height:280px;overflow:auto;display:flex;flex-direction:column;gap:9px;padding:6px 2px}
 .msg{background:#f3efeb;border-radius:14px 14px 14px 4px;padding:9px 13px;max-width:82%;overflow-wrap:anywhere}
 .msg.mine{align-self:flex-end;background:#ffe1d3;border-radius:14px 14px 4px 14px}

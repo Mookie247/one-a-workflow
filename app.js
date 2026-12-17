@@ -718,15 +718,42 @@ function renderChat(){
     `<div class="msg ${m.sender_id===me.id?"mine":""}"><small>${esc(nameOf(m.sender_id))} · ${fmtDT(m.created_at)}</small>${esc(m.body)}</div>`).join("");
   $("messages").scrollTop=$("messages").scrollHeight;
 }
+async function postMessage(channelId,body){
+  if(!channelId||!body)return false;
+  if(DEMO){const d=demoDB();d.messages.push({id:uid(),channel_id:channelId,
+    sender_id:me.id,body,created_at:nowISO()});demoSave(d);}
+  else{const{error}=await sb.from("messages")
+    .insert({channel_id:channelId,sender_id:me.id,body});
+    if(error){toast(t("send_failed",{msg:error.message}));return false;}}
+  return true;
+}
 async function sendMessage(){
   const body=$("msgInput").value.trim();if(!body||!currentChannel)return;
   $("msgInput").value="";
-  if(DEMO){const d=demoDB();d.messages.push({id:uid(),channel_id:currentChannel,
-    sender_id:me.id,body,created_at:nowISO()});demoSave(d);}
-  else{const{error}=await sb.from("messages")
-    .insert({channel_id:currentChannel,sender_id:me.id,body});
-    if(error){toast(t("send_failed",{msg:error.message}));return;}}
-  await loadAll();
+  if(await postMessage(currentChannel,body))await loadAll();
+}
+/* Jitsi meeting rooms (free, 0 budget): generate an unguessable room,
+   post the join link into the channel, open the meeting in a new tab.
+   Voice call = same room with video muted at start. */
+function meetingRoomSlug(name){
+  return String(name||"team").toLowerCase().replace(/[^a-z0-9]+/g,"-")
+    .replace(/^-+|-+$/g,"")||"team";
+}
+async function startMeeting(kind,useGeneral){
+  const ch=useGeneral
+    ?(channels.find(c=>c.name==="general")||channels[0]||null)
+    :(channels.find(c=>c.id===currentChannel)||null);
+  const slug=useGeneral?"team":meetingRoomSlug(ch&&ch.name);
+  let rand="";const chars="abcdefghijklmnopqrstuvwxyz0123456789";
+  for(let i=0;i<6;i++)rand+=chars[Math.floor(Math.random()*chars.length)];
+  const room="onea-"+slug+"-"+rand;
+  const url="https://meet.jit.si/"+room
+    +(kind==="voice"?"#config.startWithVideoMuted=true":"");
+  window.open(url,"_blank","noopener");
+  if(ch){
+    const body=t(kind==="voice"?"meeting_voice_started":"meeting_video_started",{url});
+    if(await postMessage(ch.id,body))await loadAll();
+  }
 }
 function renderTeam(){
   $("teamList").innerHTML=`<table><tr><th>${t("th_name")}</th><th>${t("email")}</th><th>${t("th_role")}</th><th>${t("th_active")}</th></tr>${
@@ -827,6 +854,9 @@ function bindUI(){
   ["actPerson","actClient","actDate"].forEach(id=>$(id).oninput=renderActivity);
   $("actClear").onclick=()=>{$("actPerson").value="";$("actClient").value="";$("actDate").value="";renderActivity();};
   $("sendMsgBtn").onclick=sendMessage;
+  $("videoCallBtn").onclick=()=>startMeeting("video",false);
+  $("voiceCallBtn").onclick=()=>startMeeting("voice",false);
+  $("startMeetingBtn").onclick=()=>startMeeting("video",true);
   $("msgInput").onkeydown=e=>{if(e.key==="Enter")sendMessage();};
   $("newChannelBtn").onclick=async()=>{
     const name=(prompt(t("channel_prompt"))||"").trim()
