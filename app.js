@@ -146,7 +146,7 @@ function animateCounters(){
     requestAnimationFrame(tick);});}
 function celebrate(){
   if(reducedMotion()||!document.body)return;
-  const colours=["#EF4303","#7c3aed","#db2777","#f59e0b","#0f766e","#2563eb"];
+  const colours=["#EF4303","#FF7A3C","#FFB300","#FFF3E8","#FFD0B3","#C93602"];
   const wrap=document.createElement("div");wrap.className="celebrate";wrap.setAttribute("aria-hidden","true");
   for(let i=0;i<42;i++){const p=document.createElement("i");
     p.style.left=(8+Math.random()*84)+"%";
@@ -946,7 +946,7 @@ function actHtml(a){return `<div class="act"><b>${esc(nameOf(a.actor_id))}</b>
   <span class="role-pill">${esc(ROLES[roleOf(a.actor_id)]||"")}</span> ${esc(a.detail)}
   ${a.client_name?`· <i>${esc(a.client_name)}</i>`:""}<br><small>${fmtDT(a.created_at)}</small></div>`;}
 
-const LABEL_COLOURS=["#EF4303","#12805c","#2563eb","#7c3aed","#db2777","#b45309","#0f766e","#4d7c0f"];
+const LABEL_COLOURS=["#C93602","#8A4B12","#6B4A2F","#4A4038","#12805C","#0F766E","#7A2E05","#9A3412"];
 function hashColour(str){let h=0;for(const c of String(str||""))h=(h*31+c.charCodeAt(0))>>>0;
   return LABEL_COLOURS[h%LABEL_COLOURS.length];}
 function initials(name){return String(name||"?").trim().split(/\s+/).slice(0,2)

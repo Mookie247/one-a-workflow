@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ONE.A Workflow</title>
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#0D0A07">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -15,22 +15,25 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261218-0528">
+<link rel="stylesheet" href="styles.css?v=20261218-0533">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=20261218-0528"></script>
-<script src="i18n.js?v=20261218-0528"></script>
+<script src="config.js?v=20261218-0533"></script>
+<script src="i18n.js?v=20261218-0533"></script>
 </head>
 <body>
 <div id="demoBanner" class="demo-banner hidden" data-i18n="demo_banner">DEMO MODE</div>
 
 <!-- LOGIN -->
 <section id="loginView" class="login-wrap hidden">
+  <span class="login-ghost" aria-hidden="true">ONE VISION</span>
   <div class="login-lang lang-toggle" role="group" aria-label="Language">
     <button type="button" data-lang="en">EN</button><button type="button" data-lang="my">မြန်မာ</button>
   </div>
   <div class="login-card">
     <div class="logo-mark" aria-hidden="true">1</div>
+    <p class="login-eyebrow">SIMPLICITY IS THE STRATEGY</p>
     <h1>ONE.A <span>Workflow</span></h1>
+    <p class="login-slogan">You bring the Brand, we bring the ONE.</p>
     <p class="muted" data-i18n="app_subtitle">Agency team workspace</p>
     <div id="realLogin">
       <label><span data-i18n="email">Email</span><input id="loginEmail" type="email" autocomplete="email" placeholder="you@oneagencymm.com"></label>
@@ -52,7 +55,7 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="logo-mark small" aria-hidden="true">1</div>
-      <div class="brand-text"><strong>ONE.A</strong><small data-i18n="workspace">Workspace</small></div>
+      <div class="brand-text"><strong>ONE.A</strong><small>MARKETING AGENCY</small><span class="brand-slogan">You bring the Brand, we bring the ONE.</span></div>
     </div>
     <nav id="mainNav" aria-label="Main">
       <div class="nav-group">
@@ -161,11 +164,13 @@
       <!-- DASHBOARD -->
       <div class="view" id="view-dashboard">
         <section class="hero-band">
+          <span class="hero-ghost" aria-hidden="true">ONE VISION</span>
           <div class="hero-copy">
-            <p class="hero-eyebrow" data-i18n="hero_eyebrow">ONE.A Creative Studio</p>
+            <p class="hero-eyebrow" data-i18n="hero_eyebrow">SIMPLICITY IS THE STRATEGY</p>
             <h2 class="hero-title" id="heroGreeting">ONE.A Workflow</h2>
             <div class="hero-meta">
-              <span class="hero-slogan" data-i18n="hero_slogan">ONE TEAM, ONE VISION.</span>
+              <span class="hero-slogan" data-i18n="hero_slogan">You bring the Brand, we bring the ONE.</span>
+              <span class="hero-secondary">ONE TEAM, ONE VISION.</span>
               <span class="hero-date" id="heroDate"></span>
             </div>
           </div>
@@ -582,7 +587,7 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
-<script src="games.js?v=20261218-0528"></script>
-<script src="app.js?v=20261218-0528"></script>
+<script src="games.js?v=20261218-0533"></script>
+<script src="app.js?v=20261218-0533"></script>
 </body>
 </html>
