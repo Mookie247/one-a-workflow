@@ -28,13 +28,14 @@
     <div id="realLogin">
       <label><span data-i18n="email">Email</span><input id="loginEmail" type="email" autocomplete="email" placeholder="you@oneagencymm.com"></label>
       <label><span data-i18n="password">Password</span><input id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••"></label>
-      <button id="loginBtn" class="btn primary big" data-i18n="login">Log in</button>
-      <p id="loginError" class="error"></p>
-      <p class="muted small" data-i18n="no_account">No account yet?</p>
+      <button id="loginBtn" class="btn primary big" data-i18n="login">Sign in</button>
+      <p id="loginError" class="error" role="alert"></p>
+      <p id="noAccountHint" class="muted small" data-i18n="no_account">No account yet?</p>
     </div>
-    <div id="demoLogin" class="hidden">
-      <p class="muted" data-i18n="demo_pick">Pick a demo role:</p>
-      <div class="demo-roles" id="demoRoles"></div>
+    <div id="demoAccounts" class="demo-accounts hidden">
+      <p class="demo-accounts-title" data-i18n="demo_accounts">Demo accounts</p>
+      <p class="muted small" data-i18n="demo_accounts_hint">Tap an account to autofill, then tap Sign in.</p>
+      <div class="demo-account-list" id="demoAccountList"></div>
     </div>
   </div>
 </section>

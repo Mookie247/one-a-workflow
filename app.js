@@ -5,6 +5,18 @@ const CFG = window.APP_CONFIG || {};
 const DEMO = !CFG.SUPABASE_URL || CFG.SUPABASE_URL.includes("YOUR-PROJECT-REF")
           || !CFG.SUPABASE_ANON_KEY || CFG.SUPABASE_ANON_KEY.includes("YOUR_");
 const ROLES = {owner:"Owner",hr:"HR",account:"Account",content:"Content",graphic:"Graphic"};
+/* DEMO mode only: clearly-labelled demo accounts, role from email.
+   Never used in real mode — real sign-in goes through Supabase Auth. */
+const DEMO_ACCOUNTS = [
+  {email:"owner@onea.demo",   password:"owner123",   role:"owner"},
+  {email:"hr@onea.demo",      password:"hr123",      role:"hr"},
+  {email:"account@onea.demo", password:"account123", role:"account"},
+  {email:"content@onea.demo", password:"content123", role:"content"},
+  {email:"graphic@onea.demo", password:"graphic123", role:"graphic"}];
+function findDemoAccount(email,password){
+  const e=String(email||"").trim().toLowerCase();
+  return DEMO_ACCOUNTS.find(a=>a.email===e&&a.password===String(password||""))||null;
+}
 const STATUSES = ["brief","content","graphic","review","approve","posted","done"];
 const statusLabel = v => t("status_"+v);
 const priLabel = v => t("pri_"+(v||"normal"));
@@ -81,7 +93,7 @@ async function refreshLocation(){
 /* ---------------- DEMO STORE ---------------- */
 const DEMO_KEY="onea_workflow_demo_v1";
 function demoSeed(){
-  const P=Object.keys(ROLES).map(r=>({id:"demo-"+r,email:r+"@demo.local",
+  const P=Object.keys(ROLES).map(r=>({id:"demo-"+r,email:r+"@onea.demo",
     display_name:ROLES[r]+" (demo)",role:r,active:true}));
   const t=Date.now(),day=864e5;
   return {profiles:P,
@@ -105,7 +117,9 @@ function demoSeed(){
       client_name:"",detail:"Demo workspace စတင်ထားပါတယ်",created_at:nowISO()}]};
 }
 function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
-  if(d&&d.profiles){if(!("office_settings" in d))d.office_settings=null;return d;}}
+  if(d&&d.profiles){if(!("office_settings" in d))d.office_settings=null;
+    d.profiles.forEach(p=>{const a=DEMO_ACCOUNTS.find(x=>x.role===p.role);
+      if(a&&String(p.id).startsWith("demo-"))p.email=a.email;});return d;}}
   catch(e){} const s=demoSeed();demoSave(s);return s;}
 function demoSave(d){localStorage.setItem(DEMO_KEY,JSON.stringify(d));}
 
@@ -149,12 +163,31 @@ const roleOf=id=>(profiles.find(p=>p.id===id)||{}).role||"";
 async function init(){
   if(DEMO){
     $("demoBanner").classList.remove("hidden");$("demoBadgeTop").classList.remove("hidden");
-    $("realLogin").classList.add("hidden");$("demoLogin").classList.remove("hidden");
-    $("demoRoles").innerHTML=Object.entries(ROLES).map(([r,label])=>
-      `<button class="btn" data-role="${r}">${label} (demo)</button>`).join("");
-    $("demoRoles").querySelectorAll("button").forEach(b=>b.onclick=async()=>{
-      const d=demoDB();me=d.profiles.find(p=>p.role===b.dataset.role);
-      localStorage.setItem("onea_workflow_demo_me",me.id);await enterApp();});
+    $("noAccountHint").classList.add("hidden");
+    $("demoAccounts").classList.remove("hidden");
+    $("loginEmail").placeholder="owner@onea.demo";
+    $("demoAccountList").innerHTML=DEMO_ACCOUNTS.map(a=>
+      `<button type="button" class="demo-account" data-email="${a.email}">
+        <span class="demo-account-role">${ROLES[a.role]}</span>
+        <span class="demo-account-cred">${a.email} · ${a.password}</span>
+      </button>`).join("");
+    $("demoAccountList").querySelectorAll("button").forEach(b=>b.onclick=()=>{
+      const a=DEMO_ACCOUNTS.find(x=>x.email===b.dataset.email);if(!a)return;
+      $("loginEmail").value=a.email;$("loginPassword").value=a.password;
+      $("loginError").textContent="";
+      $("demoAccountList").querySelectorAll("button").forEach(x=>
+        x.classList.toggle("selected",x===b));
+      $("loginBtn").focus();});
+    $("loginBtn").onclick=async()=>{
+      const email=$("loginEmail").value,password=$("loginPassword").value;
+      if(!email.trim()||!password){
+        $("loginError").textContent=t("demo_login_required");return;}
+      const account=findDemoAccount(email,password);
+      if(!account){$("loginError").textContent=t("demo_login_failed");return;}
+      $("loginError").textContent="";
+      const d=demoDB();me=d.profiles.find(p=>p.role===account.role);
+      if(!me){$("loginError").textContent=t("demo_login_failed");return;}
+      localStorage.setItem("onea_workflow_demo_me",me.id);await enterApp();};
     const saved=localStorage.getItem("onea_workflow_demo_me");
     if(saved){const d=demoDB();me=d.profiles.find(p=>p.id===saved);if(me)await enterApp();}
   }else{
@@ -169,6 +202,8 @@ async function init(){
       await afterLogin(data.user);
     };
   }
+  ["loginEmail","loginPassword"].forEach(id=>$(id).addEventListener("keydown",e=>{
+    if(e.key==="Enter"){e.preventDefault();$("loginBtn").click();}}));
   const doLogout=async()=>{
     if(DEMO)localStorage.removeItem("onea_workflow_demo_me");
     else if(sb)await sb.auth.signOut();
