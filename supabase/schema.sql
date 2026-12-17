@@ -581,3 +581,125 @@ create policy birthday_wishes_delete on public.birthday_wishes for delete to aut
 do $$ begin
   alter publication supabase_realtime add table public.birthday_wishes;
 exception when duplicate_object then null; end $$;
+
+-- ---------- clients (brands we handle) + content calendar ----------
+-- Brand data store: contacts, package (text only), monthly quota,
+-- account manager, guideline/Drive/asset links. No prices are seeded.
+create table if not exists public.clients (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  industry text not null default '',
+  logo_url text not null default '',
+  brand_colour text not null default '',
+  contact_person text not null default '',
+  phone text not null default '',
+  email text not null default '',
+  facebook_url text not null default '',
+  tiktok_url text not null default '',
+  website text not null default '',
+  package_name text not null default '',
+  monthly_quota int check (monthly_quota is null or monthly_quota >= 0),
+  account_manager_id uuid references public.profiles(id) on delete set null,
+  start_date date,
+  status text not null default 'active'
+    check (status in ('active','paused','ended')),
+  notes text not null default '',
+  guideline_url text not null default '',
+  drive_url text not null default '',
+  assets jsonb not null default '[]'::jsonb, -- [{label,url}]
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.tasks add column if not exists client_id uuid
+  references public.clients(id) on delete set null;
+create table if not exists public.content_calendar (
+  id uuid primary key default gen_random_uuid(),
+  client_id uuid not null references public.clients(id) on delete cascade,
+  entry_date date not null,
+  entry_time time,
+  platform text not null default 'facebook'
+    check (platform in ('facebook','tiktok','instagram','youtube','other')),
+  format text not null default 'static'
+    check (format in ('static','motion','reel','video','carousel','story','live')),
+  title text not null,
+  visual_caption text not null default '',
+  content_directions text not null default '',
+  status text not null default 'idea'
+    check (status in ('idea','draft','in_review','approved','posted')),
+  assignee_id uuid references public.profiles(id) on delete set null,
+  post_link text not null default '',
+  task_id uuid references public.tasks(id) on delete set null,
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.tasks add column if not exists calendar_entry_id uuid
+  references public.content_calendar(id) on delete set null;
+create index if not exists idx_clients_status on public.clients(status);
+create index if not exists idx_calendar_client_date
+  on public.content_calendar(client_id, entry_date);
+create index if not exists idx_tasks_client on public.tasks(client_id);
+
+drop trigger if exists trg_clients_touch on public.clients;
+create trigger trg_clients_touch before update on public.clients
+  for each row execute function public.touch_updated_at();
+drop trigger if exists trg_calendar_touch on public.content_calendar;
+create trigger trg_calendar_touch before update on public.content_calendar
+  for each row execute function public.touch_updated_at();
+
+alter table public.clients enable row level security;
+alter table public.content_calendar enable row level security;
+-- clients: whole team reads brand data; Owner/Account/HR add & edit;
+-- only Owner deletes.
+drop policy if exists clients_select on public.clients;
+create policy clients_select on public.clients for select to authenticated using (true);
+drop policy if exists clients_insert on public.clients;
+create policy clients_insert on public.clients for insert to authenticated
+  with check (public.current_role() in ('owner','account','hr'));
+drop policy if exists clients_update on public.clients;
+create policy clients_update on public.clients for update to authenticated
+  using (public.current_role() in ('owner','account','hr'))
+  with check (public.current_role() in ('owner','account','hr'));
+drop policy if exists clients_delete on public.clients;
+create policy clients_delete on public.clients for delete to authenticated
+  using (public.is_owner());
+-- content calendar: team reads; creative/account roles plan entries;
+-- delete by creator, Account/HR or Owner.
+drop policy if exists calendar_select on public.content_calendar;
+create policy calendar_select on public.content_calendar for select to authenticated using (true);
+drop policy if exists calendar_insert on public.content_calendar;
+create policy calendar_insert on public.content_calendar for insert to authenticated
+  with check (public.current_role() in ('owner','account','hr','content','graphic')
+              and created_by = auth.uid());
+drop policy if exists calendar_update on public.content_calendar;
+create policy calendar_update on public.content_calendar for update to authenticated
+  using (public.current_role() in ('owner','account','hr','content','graphic'))
+  with check (public.current_role() in ('owner','account','hr','content','graphic'));
+drop policy if exists calendar_delete on public.content_calendar;
+create policy calendar_delete on public.content_calendar for delete to authenticated
+  using (created_by = auth.uid()
+         or public.current_role() in ('owner','account','hr'));
+
+-- client logo uploads. Private bucket: app uploads to
+-- client-assets/clients/<client_id>/<uuid>.jpg and stores a signed URL.
+insert into storage.buckets (id, name, public)
+values ('client-assets', 'client-assets', false)
+on conflict (id) do nothing;
+drop policy if exists client_assets_select on storage.objects;
+create policy client_assets_select on storage.objects for select to authenticated
+  using (bucket_id = 'client-assets');
+drop policy if exists client_assets_insert on storage.objects;
+create policy client_assets_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'client-assets'
+              and public.current_role() in ('owner','account','hr'));
+drop policy if exists client_assets_delete on storage.objects;
+create policy client_assets_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'client-assets'
+         and (owner = auth.uid() or public.is_owner()));
+
+do $$ begin
+  alter publication supabase_realtime add table public.clients;
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.content_calendar;
+exception when duplicate_object then null; end $$;

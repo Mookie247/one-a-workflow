@@ -61,10 +61,11 @@ function renderDemoAccounts(){
 const STATUSES = ["brief","content","graphic","review","revise","approve","posted","done"];
 const statusLabel = v => t("status_"+v);
 const priLabel = v => t("pri_"+(v||"normal"));
-const VIEW_TITLES = {dashboard:"nav_dashboard",tasks:"nav_tasks",attendance:"nav_attendance",
-  activity:"nav_activity",chat:"nav_chat",games:"nav_games",team:"nav_team"};
+const VIEW_TITLES = {dashboard:"nav_dashboard",tasks:"nav_tasks",clients:"nav_clients",
+  attendance:"nav_attendance",activity:"nav_activity",chat:"nav_chat",
+  games:"nav_games",team:"nav_team"};
 let currentView = "dashboard";
-const MORE_VIEWS = ["activity","team","games"]; /* views inside the mobile More sheet */
+const MORE_VIEWS = ["clients","activity","team","games"]; /* views inside the mobile More sheet */
 function showView(view){
   currentView=view;
   document.querySelectorAll("#mainNav [data-view], #moreSheet [data-view]").forEach(x=>
@@ -168,8 +169,9 @@ function celebrate(){
 
 let sb=null, me=null;
 let profiles=[],tasks=[],comments=[],attendance=[],activity=[],channels=[],messages=[],scores=[];
+let clients=[],calendarEntries=[];
 let openComposer=null, composerDraft="", dragTaskId=null, suppressCardClick=false;
-let currentChannel=null, editingTask=null;
+let currentChannel=null, editingTask=null, pendingTaskLink={};
 let pendingChatImages=[], channelPreviews={}, demoMemoryMessages=[];
 let lightboxUrls=[], lightboxIndex=0, chatSending=false;
 let memeTemplate="sunset", memeBgImage=null;
@@ -212,6 +214,20 @@ async function refreshLocation(){
 
 /* ---------------- DEMO STORE ---------------- */
 const DEMO_KEY="onea_workflow_demo_v1";
+/* Confirmed ONE.A agency clients only — names + Active status.
+   Every other field starts blank/TBD for the team to fill in;
+   no contacts, packages or prices are invented here. */
+const SEED_CLIENT_NAMES=["MoMoney","RECCI Myanmar","Global Connect Asia",
+  "Pix Box MM","ANSTY Myanmar","ACEFAST","Career Link"];
+function blankClient(name,id){
+  return {id:id||uid(),name:name||"",industry:"",logo_url:"",brand_colour:"",
+    contact_person:"",phone:"",email:"",facebook_url:"",tiktok_url:"",
+    website:"",package_name:"",monthly_quota:null,account_manager_id:null,
+    start_date:null,status:"active",notes:"",guideline_url:"",drive_url:"",
+    assets:[],created_at:nowISO(),updated_at:nowISO()};}
+function seedClients(){
+  return SEED_CLIENT_NAMES.map(name=>blankClient(name,
+    "client-"+name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")));}
 function demoSeed(){
   const P=[{id:DEMO_ADMIN.profileId,email:DEMO_ADMIN.email,
       display_name:DEMO_ADMIN.display_name,role:DEMO_ADMIN.role,active:true,is_head:true},
@@ -232,6 +248,7 @@ function demoSeed(){
        status:"review",priority:"urgent",assignee_id:"demo-account",created_by:"demo-owner",
        deadline:new Date(t+day).toISOString(),attachment_url:"",revision_count:0,final_result:null,final_history:[],created_at:nowISO()}],
     comments:[],attendance:[],scores:[],daily_reports:[],birthday_wishes:[],
+    clients:seedClients(),calendar:[],
     notifications:[{id:uid(),type:"welcome",title_key:"notif_welcome_title",
       body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}],
     office_settings:null, // demo: Owner/HR role sets it from the Check In/Out tab
@@ -263,6 +280,17 @@ function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
         ?"demo-account":DEMO_ADMIN.profileId;
       if(x.final_result===undefined)x.final_result=null;
       if(!Array.isArray(x.final_history))x.final_history=[];});
+    if(!Array.isArray(d.clients))d.clients=seedClients();
+    if(!Array.isArray(d.calendar))d.calendar=[];
+    d.clients.forEach(c=>{const b=blankClient(c.name||"",c.id);
+      Object.keys(b).forEach(k=>{if(c[k]===undefined)c[k]=b[k];});
+      if(!Array.isArray(c.assets))c.assets=[];});
+    (d.tasks||[]).forEach(x=>{
+      if(x.client_id===undefined){
+        const match=d.clients.find(c=>c.name&&x.client_name
+          &&c.name.toLowerCase()===String(x.client_name).trim().toLowerCase());
+        x.client_id=match?match.id:null;}
+      if(x.calendar_entry_id===undefined)x.calendar_entry_id=null;});
     if(!Array.isArray(d.notifications))d.notifications=
       [{id:uid(),type:"welcome",title_key:"notif_welcome_title",
         body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}];
@@ -551,6 +579,7 @@ async function loadAll(){
     profiles=d.profiles;tasks=d.tasks;comments=d.comments||[];attendance=d.attendance;activity=d.activity;
     channels=d.channels;scores=d.scores;officeSettings=d.office_settings||null;
     birthdayWishes=d.birthday_wishes||[];
+    clients=d.clients||[];calendarEntries=d.calendar||[];
     if(!currentChannel&&channels.length)currentChannel=channels[0].id;
     const allMsgs=[...(d.messages||[]),
       ...demoMemoryMessages.filter(m=>!(d.messages||[]).some(x=>x.id===m.id))];
@@ -576,6 +605,11 @@ async function loadAll(){
     channelPreviews=computeChannelPreviews(recent);
     birthdayWishes=await q(sb.from("birthday_wishes").select("*")
       .order("created_at",{ascending:false}).limit(200));
+    const qOpt=async(promise)=>{try{const{data,error}=await promise;
+      return error?[]:(data||[]);}catch(e){return[];}};
+    clients=await qOpt(sb.from("clients").select("*").order("name"));
+    calendarEntries=await qOpt(sb.from("content_calendar").select("*")
+      .order("entry_date").order("entry_time",{nullsFirst:true}).limit(2000));
     const {data:office}=await sb.from("office_settings").select("*").eq("id",1).maybeSingle();
     officeSettings=office||null;
   }
@@ -728,6 +762,10 @@ async function afterLogin(user){
           view:"dashboard",recipient_id:me.id,
           source_id:"wish-"+w.id+"-"+(w.created_at||"")});
       await loadAll();})
+    .on("postgres_changes",{event:"*",schema:"public",table:"clients"},
+      async()=>{await loadAll();})
+    .on("postgres_changes",{event:"*",schema:"public",table:"content_calendar"},
+      async()=>{await loadAll();})
     .subscribe();
 }
 async function enterApp(){
@@ -740,13 +778,16 @@ async function enterApp(){
   $("officeSettingsPanel").classList.toggle("hidden",!["owner","hr"].includes(me.role));
   $("newTaskBtn").style.display=["owner","account"].includes(me.role)?"":"none";
   $("newChannelBtn").style.display=["owner","account","hr"].includes(me.role)?"":"none";
+  const addClientBtn=$("addClientBtn");
+  if(addClientBtn)addClientBtn.style.display=
+    ["owner","account","hr"].includes(me.role)?"":"none";
   await loadAll();
   startReportScheduler();
 }
 
 /* ---------------- RENDER ---------------- */
 function renderAll(){if(!me)return;renderMe();renderNotifications();
-  renderDashboard();renderBoard();renderAttendance();
+  renderDashboard();renderBoard();renderClients();renderAttendance();
   renderActivity();renderChat();renderTeam();renderScores();}
 /* ---------------- BIRTHDAYS ----------------
    Profile birthday (My Profile) drives a dashboard banner on the day
@@ -948,7 +989,7 @@ function renderDashboard(){
       ${myAtt.check_out?" · "+t("dash_checked_out",{time:"<b>"+fmtDT(myAtt.check_out)+"</b>"}):" · "+t("dash_working")}`
     :t("dash_not_in");
   $("dashActivity").innerHTML=activity.slice(0,8).map(actHtml).join("")||emptyState(t("no_activity"),"activity");
-  renderFinalInbox();renderBirthdays();
+  renderFinalInbox();renderBirthdays();renderClientsDashboard();
 }
 function actHtml(a){return `<article class="act"><span class="act-dot" aria-hidden="true"></span>
   <div class="act-copy"><p><b>${esc(nameOf(a.actor_id))}</b>
@@ -982,9 +1023,12 @@ function sortedTasks(list){return [...list].sort((a,b)=>
   (new Date(b.created_at||0)-new Date(a.created_at||0)));}
 function fillBoardFilters(){
   const keep=(id,html)=>{const el=$(id),v=el.value;el.innerHTML=html;el.value=v;};
-  const clients=[...new Set(tasks.map(x=>x.client_name).filter(Boolean))].sort();
+  const clientNames=[...new Set([...clients.map(c=>c.name),
+    ...tasks.map(x=>x.client_name)].filter(Boolean))].sort();
   keep("boardClientFilter",`<option value="">${t("filter_client")}</option>`+
-    clients.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join(""));
+    clientNames.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join(""));
+  const dl=$("clientNameList");
+  if(dl)dl.innerHTML=clients.map(c=>`<option value="${esc(c.name)}"></option>`).join("");
   keep("boardAssigneeFilter",`<option value="">${t("filter_assignee")}</option>`+
     profiles.filter(p=>p.active).map(p=>
       `<option value="${p.id}">${esc(p.display_name)}</option>`).join(""));
@@ -1015,7 +1059,7 @@ function cardHtml(task){
     ${task.visual_caption?`<div class="card-visual-caption">${esc(task.visual_caption)}</div>`:""}
     ${task.status==="revise"&&latestRevision(task)?.note?`<div class="card-revision-note">${esc(latestRevision(task).note)}</div>`:""}
     <div class="card-footer">
-      <div class="card-badges">${dueBadge(task)}
+      <div class="card-badges">${dueBadge(task)}${calendarBadge(task)}
         ${nComments?`<span class="card-badge" title="${esc(t("comments_count",{n:nComments}))}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>${nComments}</span>`:""}
         ${task.final_result?.link?`<a class="card-badge final-link-badge" href="${esc(task.final_result.link)}"
@@ -1173,7 +1217,8 @@ async function createTask(payload){
   const sortOrder=Math.max(0,...tasks.filter(x=>x.status===payload.status)
     .map(x=>Number(x.sort_order)||0))+1000;
   if(DEMO){const d=demoDB();
-    const row={id:uid(),...payload,sort_order:sortOrder,created_by:me.id,
+    const row={id:uid(),client_id:null,calendar_entry_id:null,...payload,
+      sort_order:sortOrder,created_by:me.id,
       revision_count:0,revisions:[],final_result:null,final_history:[],
       final_delivered_at:null,final_received_at:null,final_received_by:null,
       created_at:nowISO()};
@@ -1216,20 +1261,26 @@ async function moveTask(id,newStatus,beforeId){
 }
 
 /* ---------------- TASK MODAL ---------------- */
-async function openTask(task){
+async function openTask(task,prefill={}){
   editingTask=task||null;
+  pendingTaskLink=task?{client_id:task.client_id||null,
+    calendar_entry_id:task.calendar_entry_id||null}
+    :{client_id:prefill.client_id||null,
+      calendar_entry_id:prefill.calendar_entry_id||null};
   $("taskModalTitle").textContent=task?t("task_edit"):t("task_new");
-  $("tTitle").value=task?.title||"";$("tClient").value=task?.client_name||"";
-  $("tVisualCaption").value=task?.visual_caption||"";
-  $("tContentDirections").value=task?.content_directions||task?.brief||task?.description||"";$("tPriority").value=task?.priority||"normal";
-  $("tLink").value=task?.attachment_url||"";
+  $("tTitle").value=task?.title||prefill.title||"";
+  $("tClient").value=task?.client_name||prefill.client_name||"";
+  $("tVisualCaption").value=task?.visual_caption||prefill.visual_caption||"";
+  $("tContentDirections").value=task?.content_directions||task?.brief||task?.description||prefill.content_directions||"";$("tPriority").value=task?.priority||prefill.priority||"normal";
+  $("tLink").value=task?.attachment_url||prefill.attachment_url||"";
   $("tStatus").innerHTML=STATUSES.map(v=>
-    `<option value="${v}" ${task?.status===v?"selected":""}>${statusLabel(v)}</option>`).join("");
+    `<option value="${v}" ${(task?.status||prefill.status||"brief")===v?"selected":""}>${statusLabel(v)}</option>`).join("");
   fillPriorityOptions();
   $("tAssignee").innerHTML=`<option value="">${t("unassigned")}</option>`+
     profiles.filter(p=>p.active).map(p=>
-    `<option value="${p.id}" ${task?.assignee_id===p.id?"selected":""}>${esc(p.display_name)} (${ROLES[p.role]})</option>`).join("");
-  $("tDeadline").value=task?.deadline?new Date(task.deadline).toISOString().slice(0,16):"";
+    `<option value="${p.id}" ${(task?.assignee_id||prefill.assignee_id)===p.id?"selected":""}>${esc(p.display_name)} (${ROLES[p.role]})</option>`).join("");
+  const dlValue=task?.deadline||prefill.deadline;
+  $("tDeadline").value=dlValue?new Date(dlValue).toISOString().slice(0,16):"";
   renderTaskModalMeta(task);
   $("deleteTaskBtn").style.display=task&&(me.role==="owner"||task.created_by===me.id)?"":"none";
   $("revisionForm").classList.add("hidden");$("revNote").value="";$("revError").textContent="";
@@ -1249,7 +1300,8 @@ function renderTaskModalMeta(task=editingTask){
   if(creatorEl)creatorEl.innerHTML=task?.created_by
     ?`<span class="member-line">${avatarHtml(task.created_by)} ${esc(nameOf(task.created_by))}
        <span class="role-pill">${esc(ROLES[roleOf(task.created_by)]||"")}</span></span>
-       ${task.client_name?`<div class="muted small">${esc(task.client_name)}</div>`:""}`
+       ${task.client_name?`<div class="muted small">${esc(task.client_name)}</div>`:""}
+       ${calendarEntryForTask(task)?`<div class="muted small">${esc(t("task_calendar_date",{date:calendarEntryForTask(task).entry_date}))}</div>`:""}`
     :`<span class="muted small">—</span>`;
   $("taskModalMember").innerHTML=task?.assignee_id
     ?`<span class="member-line">${avatarHtml(task.assignee_id)} ${esc(nameOf(task.assignee_id))}</span>`
@@ -1277,7 +1329,11 @@ async function saveTask(){
     status:$("tStatus").value,priority:$("tPriority").value,
     assignee_id:$("tAssignee").value||null,
     deadline:$("tDeadline").value?new Date($("tDeadline").value).toISOString():null,
-    attachment_url:$("tLink").value.trim()};
+    attachment_url:$("tLink").value.trim(),
+    client_id:pendingTaskLink.client_id
+      ||(clients.find(c=>c.name.toLowerCase()
+        ===$("tClient").value.trim().toLowerCase())||{}).id||null,
+    calendar_entry_id:pendingTaskLink.calendar_entry_id||null};
   if(!payload.title){toast(t("title_required"));return;}
   if(payload.status==="approve"&&editingTask&&editingTask.qc_status!=="passed"){
     if(!isHead()){toast(t("qc_required"));return;}
@@ -2587,6 +2643,753 @@ async function qcFail(){
 window.QC={isHead,qcPass,qcFail,renderQcPanel,QC_CHECKS,moveTask:()=>moveTask,
   _setMe:(role,is_head)=>{if(me){me.role=role;me.is_head=is_head;}}};
 
+/* ---------------- CLIENTS + CONTENT CALENDAR ----------------
+   Brand data store + monthly content calendar per client.
+   Demo: demoDB clients[] / calendar[]. Real: clients + content_calendar
+   tables (see supabase/schema.sql), realtime subscribed in afterLogin. */
+const CLIENT_STATUSES=["active","paused","ended"];
+const CAL_PLATFORMS=["facebook","tiktok","instagram","youtube","other"];
+const CAL_FORMATS=["static","motion","reel","video","carousel","story","live"];
+const CAL_STATUSES=["idea","draft","in_review","approved","posted"];
+let selectedClientId=null,newClientDraft=null,clientTab="overview";
+let calendarCursor=null,calendarMode="month",editingCalendarEntryId=null;
+let pendingClientLogo={value:"",dirty:false};
+let lastClientDetailSig="";
+const canEditClients=()=>!!me&&["owner","account","hr"].includes(me.role);
+const canEditCalendar=()=>!!me&&["owner","account","hr","content","graphic"].includes(me.role);
+const clientById=id=>clients.find(c=>c.id===id)||null;
+function selectedClient(){
+  return newClientDraft||clientById(selectedClientId);}
+function clientTasks(client){
+  if(!client)return[];
+  return tasks.filter(x=>x.client_id===client.id
+    ||(!x.client_id&&x.client_name
+      &&x.client_name.trim().toLowerCase()===String(client.name||"").trim().toLowerCase()));}
+function clientEntries(client){
+  if(!client)return[];
+  return calendarEntries.filter(e=>e.client_id===client.id)
+    .sort((a,b)=>(a.entry_date+" "+(a.entry_time||""))
+      .localeCompare(b.entry_date+" "+(b.entry_time||"")));}
+const monthKeyOf=dateStr=>String(dateStr||"").slice(0,7);
+function entriesForMonth(client,year,month){
+  const key=year+"-"+String(month).padStart(2,"0");
+  return clientEntries(client).filter(e=>monthKeyOf(e.entry_date)===key);}
+function monthStats(client,year,month){
+  const list=entriesForMonth(client,year,month);
+  const posted=list.filter(e=>e.status==="posted").length;
+  const quota=Number(client?.monthly_quota)||0;
+  return {planned:list.length,posted,quota,
+    remaining:quota?Math.max(0,quota-posted):Math.max(0,list.length-posted)};}
+function currentMonthCursor(){
+  const [y,m]=yangonDate().split("-").map(Number);
+  return {year:y,month:m};}
+function ensureCalendarCursor(){
+  if(!calendarCursor)calendarCursor=currentMonthCursor();
+  return calendarCursor;}
+function clientColour(client){
+  return /^#[0-9a-f]{6}$/i.test(client?.brand_colour||"")
+    ?client.brand_colour:hashColour(client?.name||"ONE.A");}
+function clientAvatarHtml(client,cls=""){
+  const colour=clientColour(client);
+  return `<span class="client-avatar ${cls}" style="background:${esc(colour)}"
+    aria-hidden="true">${client?.logo_url
+      ?`<img src="${esc(client.logo_url)}" alt="">`
+      :esc(initials(client?.name||"?"))}</span>`;}
+function calendarEntryForTask(task){
+  if(!task)return null;
+  return calendarEntries.find(e=>e.id===task.calendar_entry_id
+    ||e.task_id===task.id)||null;}
+function calendarBadge(task){
+  const entry=calendarEntryForTask(task);
+  if(!entry)return"";
+  return `<span class="card-badge calendar-badge"
+    title="${esc(t("task_calendar_date",{date:entry.entry_date}))}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>${esc(entry.entry_date.slice(5))}</span>`;}
+function fmtCalDate(dateStr){
+  const d=new Date(dateStr+"T00:00:00+06:30");
+  return new Intl.DateTimeFormat(window.I18N&&I18N.lang==="my"?"my-MM":"en-GB",
+    {timeZone:CFG.TIMEZONE||"Asia/Yangon",day:"numeric",month:"short",year:"numeric"}).format(d);}
+function fmtMonthTitle(year,month){
+  const d=new Date(Date.UTC(year,month-1,1));
+  return new Intl.DateTimeFormat(window.I18N&&I18N.lang==="my"?"my-MM":"en-GB",
+    {timeZone:"UTC",month:"long",year:"numeric"}).format(d);}
+
+/* ---- dashboard widget ---- */
+function renderClientsDashboard(){
+  const wrap=$("dashClients");if(!wrap||!me)return;
+  const cur=currentMonthCursor();
+  const active=clients.filter(c=>c.status==="active");
+  let planned=0,posted=0;
+  clients.forEach(c=>{const st=monthStats(c,cur.year,cur.month);
+    planned+=st.planned;posted+=st.posted;});
+  const today=yangonDate();
+  const limit=new Date(today+"T00:00:00+06:30");
+  limit.setDate(limit.getDate()+7);
+  const limitStr=yangonDate(limit);
+  const upcoming=calendarEntries
+    .filter(e=>e.entry_date>=today&&e.entry_date<=limitStr)
+    .sort((a,b)=>(a.entry_date+" "+(a.entry_time||""))
+      .localeCompare(b.entry_date+" "+(b.entry_time||""))).slice(0,6);
+  wrap.innerHTML=`
+    <div class="dash-client-stats">
+      <span><b>${active.length}</b>${esc(t("dash_clients_active_label"))}</span>
+      <span><b>${planned}</b>${esc(t("dash_clients_planned_label"))}</span>
+      <span><b>${posted}</b>${esc(t("dash_clients_posted_label"))}</span>
+    </div>
+    <h4 class="panel-sub">${esc(t("dash_clients_upcoming"))}</h4>
+    ${upcoming.length?`<div class="dash-upcoming">${upcoming.map(e=>{
+      const c=clientById(e.client_id);
+      return `<button type="button" class="dash-upcoming-row"
+        data-dash-entry="${e.id}" data-dash-client="${e.client_id}">
+        ${c?clientAvatarHtml(c,"small"):""}
+        <span class="dash-upcoming-copy"><strong>${esc(e.title)}</strong>
+        <small>${esc(c?c.name:"")} · ${esc(fmtCalDate(e.entry_date))}${e.entry_time?" · "+esc(e.entry_time.slice(0,5)):""}
+        · ${esc(t("cal_platform_"+e.platform))} · ${esc(t("cal_format_"+e.format))}</small></span>
+        <span class="cal-status-chip cal-st-${esc(e.status)}">${esc(t("cal_status_"+e.status))}</span>
+      </button>`;}).join("")}</div>`
+      :emptyState(t("dash_clients_none_upcoming"),"spark")}`;
+  wrap.querySelectorAll("[data-dash-entry]").forEach(b=>b.onclick=()=>{
+    const entry=calendarEntries.find(e=>e.id===b.dataset.dashEntry);
+    if(entry){const [y,m]=entry.entry_date.split("-").map(Number);
+      calendarCursor={year:y,month:m};}
+    openClient(b.dataset.dashClient,"calendar");showView("clients");});
+}
+
+/* ---- list ---- */
+function renderClients(){
+  if(!me)return;
+  const addBtn=$("addClientBtn");
+  if(addBtn)addBtn.style.display=canEditClients()?"":"none";
+  const filter=$("clientStatusFilter");
+  if(filter){const v=filter.value;
+    filter.innerHTML=`<option value="">${t("client_status_all")}</option>`+
+      CLIENT_STATUSES.map(st=>`<option value="${st}">${t("client_status_"+st)}</option>`).join("");
+    filter.value=v;}
+  renderClientList();
+  const detailOpen=!!selectedClient();
+  $("clientsListSection").classList.toggle("hidden",detailOpen);
+  $("clientDetailSection").classList.toggle("hidden",!detailOpen);
+  if(detailOpen)renderClientDetail();
+}
+function renderClientList(){
+  const grid=$("clientGrid");if(!grid)return;
+  const q=($("clientSearch")?.value||"").toLowerCase();
+  const fStatus=$("clientStatusFilter")?.value||"";
+  const cur=currentMonthCursor();
+  const list=clients.filter(c=>(!fStatus||c.status===fStatus)
+    &&(!q||(c.name+" "+(c.industry||"")+" "+nameOf(c.account_manager_id))
+      .toLowerCase().includes(q)))
+    .sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  grid.innerHTML=list.length?list.map(c=>{
+    const st=monthStats(c,cur.year,cur.month);
+    const open=clientTasks(c).filter(x=>!["done","posted"].includes(x.status)).length;
+    const pct=st.quota?Math.min(100,Math.round(st.posted/st.quota*100))
+      :st.planned?Math.round(st.posted/st.planned*100):0;
+    return `<button type="button" class="client-card" data-client-card="${c.id}"
+      style="--client-colour:${esc(clientColour(c))}">
+      <span class="client-card-top">${clientAvatarHtml(c)}
+        <span class="client-card-name"><strong>${esc(c.name)}</strong>
+        <small>${esc(c.industry||t("client_industry_unset"))}</small></span>
+        <span class="client-status-pill cs-${esc(c.status)}">${esc(t("client_status_"+c.status))}</span>
+      </span>
+      <span class="client-card-meta">
+        <span>${esc(c.account_manager_id?nameOf(c.account_manager_id):t("client_manager_unset"))}</span>
+        <span>${esc(c.monthly_quota?t("client_quota_month",{n:c.monthly_quota}):t("client_quota_unset"))}</span>
+      </span>
+      <span class="client-progress" aria-hidden="true"><i style="width:${pct}%"></i></span>
+      <span class="client-card-foot">
+        <span>${esc(t("client_month_progress",{posted:st.posted,planned:st.planned}))}</span>
+        <span>${esc(t("client_open_tasks",{n:open}))}</span>
+      </span>
+    </button>`;}).join("")
+    :emptyState(t("client_none"),"spark");
+  grid.querySelectorAll("[data-client-card]").forEach(b=>
+    b.onclick=()=>openClient(b.dataset.clientCard,"overview"));
+}
+function openClient(id,tab="overview"){
+  newClientDraft=null;selectedClientId=id;clientTab=tab;
+  pendingClientLogo={value:"",dirty:false};lastClientDetailSig="";
+  renderClients();
+  window.scrollTo({top:0,behavior:"smooth"});}
+function closeClientDetail(){
+  selectedClientId=null;newClientDraft=null;lastClientDetailSig="";
+  renderClients();}
+function startNewClient(){
+  if(!canEditClients())return;
+  newClientDraft=blankClient("");
+  selectedClientId=null;clientTab="overview";
+  pendingClientLogo={value:"",dirty:false};lastClientDetailSig="";
+  renderClients();
+  $("clientNameInput")?.focus();}
+
+/* ---- detail shell ---- */
+function renderClientDetail(){
+  const client=selectedClient();if(!client)return;
+  const sig=JSON.stringify([client,clientTab,calendarCursor,calendarMode,
+    calendarEntries.filter(e=>e.client_id===client.id),
+    clientTasks(client).map(x=>[x.id,x.status,x.title]),
+    profiles.map(p=>[p.id,p.display_name]),window.I18N?.lang,me.role]);
+  const active=document.activeElement;
+  const editingForm=active&&$("clientDetailSection")?.contains(active)
+    &&["INPUT","TEXTAREA","SELECT"].includes(active.tagName)
+    &&(clientTab==="overview"||clientTab==="notes");
+  if(sig===lastClientDetailSig||editingForm)return;
+  lastClientDetailSig=sig;
+  document.querySelectorAll("[data-client-tab]").forEach(b=>{
+    b.classList.toggle("active",b.dataset.clientTab===clientTab);
+    b.setAttribute("aria-selected",String(b.dataset.clientTab===clientTab));});
+  ["overview","calendar","tasks","notes"].forEach(tab=>{
+    const pane=$("clientTab"+tab.charAt(0).toUpperCase()+tab.slice(1));
+    if(pane)pane.classList.toggle("hidden",tab!==clientTab);});
+  $("clientDetailHead").innerHTML=`
+    <div class="client-detail-head" style="--client-colour:${esc(clientColour(client))}">
+      ${clientAvatarHtml(client,"large")}
+      <div class="client-detail-title">
+        <h2>${esc(client.name||t("client_new"))}</h2>
+        <p>${esc(client.industry||t("client_industry_unset"))}
+          ${client.package_name?" · "+esc(client.package_name):""}</p>
+      </div>
+      <span class="client-status-pill cs-${esc(client.status)}">${esc(t("client_status_"+client.status))}</span>
+      ${me.role==="owner"&&!newClientDraft
+        ?`<button type="button" id="deleteClientBtn" class="btn danger">${esc(t("client_delete"))}</button>`:""}
+    </div>`;
+  const del=$("deleteClientBtn");
+  if(del)del.onclick=deleteSelectedClient;
+  if(clientTab==="overview")renderClientOverview(client);
+  if(clientTab==="calendar")renderClientCalendar(client);
+  if(clientTab==="tasks")renderClientTasks(client);
+  if(clientTab==="notes")renderClientNotes(client);
+}
+function field(label,inner){
+  return `<label><span>${esc(label)}</span>${inner}</label>`;}
+function renderClientOverview(client){
+  const pane=$("clientTabOverview"),edit=canEditClients(),dis=edit?"":"disabled";
+  const logo=pendingClientLogo.dirty?pendingClientLogo.value:(client.logo_url||"");
+  pane.innerHTML=`<section class="panel client-form-panel">
+    <div class="panel-head"><div>
+      <p class="panel-eyebrow">BRAND DATA</p>
+      <h3>${esc(t("client_tab_overview"))}</h3>
+      <p class="panel-hint">${esc(edit?t("client_overview_hint"):t("client_view_only"))}</p>
+    </div></div>
+    <div class="client-logo-row">
+      <span class="client-avatar large" style="background:${esc(clientColour(client))}">
+        ${logo?`<img src="${esc(logo)}" alt="">`:esc(initials(client.name||"?"))}</span>
+      <div>
+        <span class="muted small">${esc(t("client_f_logo"))}</span>
+        <div class="row gap wrap">
+          <label class="btn dark small-btn ${edit?"":"disabled-label"}" for="clientLogoInput">${esc(t("client_logo_upload"))}</label>
+          <input id="clientLogoInput" type="file" accept="image/*" class="hidden" ${dis}>
+          <button type="button" id="clientLogoRemove" class="btn ghost small-btn" ${dis}>${esc(t("client_logo_remove"))}</button>
+        </div>
+      </div>
+      ${field(t("client_f_colour"),
+        `<input id="clientColourInput" type="color" value="${esc(clientColour(client))}" ${dis}>`)}
+    </div>
+    <div class="profile-grid client-form-grid">
+      ${field(t("client_f_name"),
+        `<input id="clientNameInput" value="${esc(client.name)}" placeholder="${esc(t("client_f_name_ph"))}" ${dis}>`)}
+      ${field(t("client_f_industry"),
+        `<input id="clientIndustryInput" value="${esc(client.industry||"")}" placeholder="${esc(t("client_f_industry_ph"))}" ${dis}>`)}
+      ${field(t("client_f_contact"),
+        `<input id="clientContactInput" value="${esc(client.contact_person||"")}" placeholder="${esc(t("client_f_contact_ph"))}" ${dis}>`)}
+      ${field(t("f_phone"),
+        `<input id="clientPhoneInput" type="tel" value="${esc(client.phone||"")}" placeholder="09 xxx xxx xxx" ${dis}>`)}
+      ${field(t("email"),
+        `<input id="clientEmailInput" type="email" value="${esc(client.email||"")}" placeholder="brand@example.com" ${dis}>`)}
+      ${field(t("client_f_package"),
+        `<input id="clientPackageInput" value="${esc(client.package_name||"")}" placeholder="${esc(t("client_f_package_ph"))}" ${dis}>`)}
+      ${field(t("client_f_quota"),
+        `<input id="clientQuotaInput" type="number" min="0" max="999" step="1"
+          value="${client.monthly_quota??""}" placeholder="—" ${dis}>`)}
+      ${field(t("client_f_manager"),
+        `<select id="clientManagerInput" ${dis}>
+          <option value="">${esc(t("client_manager_unset"))}</option>
+          ${profiles.filter(p=>p.active).map(p=>
+            `<option value="${p.id}" ${client.account_manager_id===p.id?"selected":""}>${esc(p.display_name)} (${esc(ROLES[p.role]||"")})</option>`).join("")}
+        </select>`)}
+      ${field(t("client_f_start"),
+        `<input id="clientStartInput" type="date" value="${esc(client.start_date||"")}" ${dis}>`)}
+      ${field(t("client_f_status"),
+        `<select id="clientStatusInput" ${dis}>
+          ${CLIENT_STATUSES.map(st=>`<option value="${st}" ${client.status===st?"selected":""}>${esc(t("client_status_"+st))}</option>`).join("")}
+        </select>`)}
+      ${field(t("client_facebook"),
+        `<input id="clientFacebookInput" value="${esc(client.facebook_url||"")}" placeholder="facebook.com/…" ${dis}>`)}
+      ${field(t("client_tiktok"),
+        `<input id="clientTiktokInput" value="${esc(client.tiktok_url||"")}" placeholder="tiktok.com/@…" ${dis}>`)}
+      ${field(t("client_website"),
+        `<input id="clientWebsiteInput" value="${esc(client.website||"")}" placeholder="https://…" ${dis}>`)}
+    </div>
+    ${field(t("client_f_notes"),
+      `<textarea id="clientNotesInput" rows="4" placeholder="${esc(t("client_f_notes_ph"))}" ${dis}>${esc(client.notes||"")}</textarea>`)}
+    <p id="clientError" class="error" role="alert"></p>
+    ${edit?`<div class="row gap"><button type="button" id="saveClientBtn" class="btn primary">${esc(t("client_save"))}</button></div>`:""}
+  </section>`;
+  if(!edit)return;
+  $("saveClientBtn").onclick=saveSelectedClient;
+  $("clientLogoInput").addEventListener("change",async e=>{
+    const file=e.target.files&&e.target.files[0];e.target.value="";
+    if(!file)return;
+    try{pendingClientLogo={value:await processProfilePhoto(file),dirty:true};
+      lastClientDetailSig="";renderClientDetail();}
+    catch(err){$("clientError").textContent=err.message||t("err_photo_read");}});
+  $("clientLogoRemove").onclick=()=>{
+    pendingClientLogo={value:"",dirty:true};
+    lastClientDetailSig="";renderClientDetail();};
+}
+async function uploadClientLogo(clientId,dataUrl){
+  const path="clients/"+clientId+"/"+uid()+".jpg";
+  const{error}=await sb.storage.from("client-assets")
+    .upload(path,dataUrlToBlob(dataUrl),
+      {contentType:"image/jpeg",upsert:false});
+  if(error)throw error;
+  const{data,error:signError}=await sb.storage.from("client-assets")
+    .createSignedUrl(path,60*60*24*3650);
+  if(signError||!data?.signedUrl)throw signError||new Error("sign failed");
+  return data.signedUrl;}
+async function saveClientRecord(payload,id){
+  if(DEMO){const d=demoDB();
+    const row=d.clients.find(c=>c.id===id);
+    if(row)Object.assign(row,payload,{updated_at:nowISO()});
+    else d.clients.push({...blankClient(payload.name,id),...payload});
+    // keep board labels in sync when a brand is renamed
+    d.tasks.forEach(x=>{if(x.client_id===id)x.client_name=payload.name;});
+    if(!demoSave(d))return null;
+    return d.clients.find(c=>c.id===id);}
+  const{data,error}=await sb.from("clients")
+    .upsert({id,...payload},{onConflict:"id"}).select().single();
+  if(error){toast(t("save_failed",{msg:error.message}));return null;}
+  await sb.from("tasks").update({client_name:payload.name}).eq("client_id",id);
+  return data;}
+async function saveSelectedClient(){
+  const client=selectedClient();if(!client||!canEditClients())return;
+  const name=$("clientNameInput").value.trim();
+  if(!name){$("clientError").textContent=t("client_name_required");
+    $("clientNameInput").focus();return;}
+  const quotaRaw=$("clientQuotaInput").value.trim();
+  let logo=pendingClientLogo.dirty?pendingClientLogo.value:(client.logo_url||"");
+  if(!DEMO&&logo&&logo.startsWith("data:")){
+    try{logo=await uploadClientLogo(client.id,logo);}
+    catch(e){$("clientError").textContent=t("err_image_upload",{msg:e.message||e});return;}}
+  const payload={name,
+    industry:$("clientIndustryInput").value.trim(),logo_url:logo,
+    brand_colour:$("clientColourInput").value,
+    contact_person:$("clientContactInput").value.trim(),
+    phone:$("clientPhoneInput").value.trim(),
+    email:$("clientEmailInput").value.trim(),
+    facebook_url:$("clientFacebookInput").value.trim(),
+    tiktok_url:$("clientTiktokInput").value.trim(),
+    website:$("clientWebsiteInput").value.trim(),
+    package_name:$("clientPackageInput").value.trim(),
+    monthly_quota:quotaRaw===""?null:Math.max(0,parseInt(quotaRaw,10)||0),
+    account_manager_id:$("clientManagerInput").value||null,
+    start_date:$("clientStartInput").value||null,
+    status:$("clientStatusInput").value,
+    notes:$("clientNotesInput").value.trim()};
+  const saved=await saveClientRecord(payload,client.id);
+  if(!saved)return;
+  newClientDraft=null;selectedClientId=client.id;
+  pendingClientLogo={value:"",dirty:false};lastClientDetailSig="";
+  toast(t("client_saved"));await loadAll();}
+async function deleteSelectedClient(){
+  const client=selectedClient();
+  if(!client||me.role!=="owner"||newClientDraft)return;
+  if(!confirm(t("client_delete_confirm",{name:client.name})))return;
+  if(DEMO){const d=demoDB();
+    d.clients=d.clients.filter(c=>c.id!==client.id);
+    d.calendar=(d.calendar||[]).filter(e=>e.client_id!==client.id);
+    d.tasks.forEach(x=>{if(x.client_id===client.id){
+      x.client_id=null;x.calendar_entry_id=null;}});
+    demoSave(d);}
+  else{const{error}=await sb.from("clients").delete().eq("id",client.id);
+    if(error){toast(t("save_failed",{msg:error.message}));return;}}
+  toast(t("client_deleted"));closeClientDetail();await loadAll();}
+
+/* ---- client tasks tab ---- */
+function renderClientTasks(client){
+  const pane=$("clientTabTasks");
+  const list=clientTasks(client);
+  pane.innerHTML=`<section class="panel">
+    <div class="panel-head"><div>
+      <p class="panel-eyebrow">WORKFLOW</p>
+      <h3>${esc(t("client_tab_tasks"))}</h3>
+      <p class="panel-hint">${esc(t("client_tasks_hint"))}</p></div>
+      <button type="button" id="clientNewTaskBtn" class="btn primary">${esc(t("client_create_task"))}</button>
+    </div>
+    <div class="client-stage-counts">
+      ${STATUSES.map(st=>`<span class="client-stage-chip">
+        ${esc(statusLabel(st))} <b>${list.filter(x=>x.status===st).length}</b></span>`).join("")}
+    </div>
+    ${list.length?`<div class="client-task-list">${sortedTasks(list).map(x=>`
+      <button type="button" class="client-task-row" data-client-task="${x.id}">
+        <span class="client-task-copy"><strong>${esc(x.title)}</strong>
+        <small>${esc(x.visual_caption||"")}${x.deadline?" · "+esc(fmtDT(x.deadline)):""}</small></span>
+        ${calendarBadge(x)}
+        <span class="label-chip">${esc(statusLabel(x.status))}</span>
+        ${avatarHtml(x.assignee_id)}
+      </button>`).join("")}</div>`
+      :emptyState(t("client_no_tasks"),"spark")}
+  </section>`;
+  $("clientNewTaskBtn").onclick=()=>openTask(null,
+    {client_id:client.id,client_name:client.name,status:"brief"});
+  pane.querySelectorAll("[data-client-task]").forEach(b=>b.onclick=()=>{
+    const task=tasks.find(x=>x.id===b.dataset.clientTask);
+    if(task)openTask(task);});
+}
+
+/* ---- notes / assets tab ---- */
+function assetRowHtml(asset={label:"",url:""},edit=true){
+  const dis=edit?"":"disabled";
+  return `<div class="asset-row">
+    <input class="asset-label" value="${esc(asset.label||"")}"
+      placeholder="${esc(t("client_asset_label_ph"))}" ${dis}>
+    <input class="asset-url" value="${esc(asset.url||"")}"
+      placeholder="${esc(t("client_asset_url_ph"))}" ${dis}>
+    ${asset.url?`<a class="btn ghost small-btn" href="${esc(socialHref(asset.url))}"
+      target="_blank" rel="noopener">${esc(t("client_open_link"))}</a>`:""}
+    ${edit?`<button type="button" class="btn ghost small-btn asset-remove"
+      aria-label="${esc(t("client_asset_remove"))}">✕</button>`:""}
+  </div>`;}
+function renderClientNotes(client){
+  const pane=$("clientTabNotes"),edit=canEditClients(),dis=edit?"":"disabled";
+  pane.innerHTML=`<section class="panel client-form-panel">
+    <div class="panel-head"><div>
+      <p class="panel-eyebrow">BRAND ASSETS</p>
+      <h3>${esc(t("client_tab_notes"))}</h3>
+      <p class="panel-hint">${esc(t("client_notes_hint"))}</p></div></div>
+    <div class="profile-grid">
+      ${field(t("client_guideline"),
+        `<input id="clientGuidelineInput" value="${esc(client.guideline_url||"")}" placeholder="https://…" ${dis}>`)}
+      ${field(t("client_drive"),
+        `<input id="clientDriveInput" value="${esc(client.drive_url||"")}" placeholder="https://drive.google.com/…" ${dis}>`)}
+    </div>
+    <div class="row gap wrap client-link-actions">
+      ${client.guideline_url?`<a class="btn ghost small-btn" target="_blank" rel="noopener"
+        href="${esc(socialHref(client.guideline_url))}">${esc(t("client_guideline"))} ↗</a>`:""}
+      ${client.drive_url?`<a class="btn ghost small-btn" target="_blank" rel="noopener"
+        href="${esc(socialHref(client.drive_url))}">${esc(t("client_drive"))} ↗</a>`:""}
+      ${client.facebook_url?`<a class="btn ghost small-btn" target="_blank" rel="noopener"
+        href="${esc(socialHref(client.facebook_url))}">Facebook ↗</a>`:""}
+      ${client.tiktok_url?`<a class="btn ghost small-btn" target="_blank" rel="noopener"
+        href="${esc(socialHref(client.tiktok_url))}">TikTok ↗</a>`:""}
+      ${client.website?`<a class="btn ghost small-btn" target="_blank" rel="noopener"
+        href="${esc(socialHref(client.website))}">${esc(t("client_website"))} ↗</a>`:""}
+    </div>
+    <h4 class="panel-sub">${esc(t("client_assets"))}</h4>
+    <div id="clientAssetRows" class="asset-rows">
+      ${(client.assets||[]).length
+        ?client.assets.map(a=>assetRowHtml(a,edit)).join("")
+        :`<p class="muted small" id="clientAssetsNone">${esc(t("client_assets_none"))}</p>`}
+    </div>
+    ${edit?`<div class="row gap wrap">
+      <button type="button" id="clientAssetAdd" class="btn ghost">${esc(t("client_asset_add"))}</button>
+      <button type="button" id="clientNotesSave" class="btn primary">${esc(t("client_notes_save"))}</button>
+    </div>`:""}
+  </section>`;
+  if(!edit)return;
+  const bindRemove=()=>pane.querySelectorAll(".asset-remove").forEach(b=>
+    b.onclick=()=>b.closest(".asset-row")?.remove());
+  bindRemove();
+  $("clientAssetAdd").onclick=()=>{
+    $("clientAssetsNone")?.remove();
+    $("clientAssetRows").insertAdjacentHTML("beforeend",assetRowHtml({},true));
+    bindRemove();
+    pane.querySelector(".asset-row:last-child .asset-label")?.focus();};
+  $("clientNotesSave").onclick=async()=>{
+    const assets=[...pane.querySelectorAll(".asset-row")].map(row=>({
+      label:row.querySelector(".asset-label").value.trim(),
+      url:row.querySelector(".asset-url").value.trim()}))
+      .filter(a=>a.label||a.url);
+    const saved=await saveClientRecord({
+      name:client.name,
+      guideline_url:$("clientGuidelineInput").value.trim(),
+      drive_url:$("clientDriveInput").value.trim(),assets},client.id);
+    if(!saved)return;
+    lastClientDetailSig="";toast(t("client_notes_saved"));await loadAll();};
+}
+
+/* ---- content calendar ---- */
+function calEntryChip(e){
+  return `<button type="button" class="cal-chip cal-st-${esc(e.status)}"
+    data-cal-entry="${e.id}" title="${esc(e.title)}">
+    ${e.entry_time?`<b>${esc(e.entry_time.slice(0,5))}</b>`:""}${esc(e.title)}</button>`;}
+function renderClientCalendar(client){
+  const pane=$("clientTabCalendar");
+  const cur=ensureCalendarCursor();
+  const list=entriesForMonth(client,cur.year,cur.month);
+  const st=monthStats(client,cur.year,cur.month);
+  const pct=st.quota?Math.min(100,Math.round(st.posted/st.quota*100))
+    :st.planned?Math.round(st.posted/st.planned*100):0;
+  let body="";
+  if(calendarMode==="list"){
+    body=list.length?`<div class="cal-list">${list.map(e=>`
+      <div class="cal-list-row" data-cal-row="${e.id}">
+        <span class="cal-list-date"><b>${esc(e.entry_date.slice(8))}</b>
+          <small>${esc(fmtCalDate(e.entry_date))}${e.entry_time?" · "+esc(e.entry_time.slice(0,5)):""}</small></span>
+        <span class="cal-list-copy"><strong>${esc(e.title)}</strong>
+          <small>${esc(t("cal_platform_"+e.platform))} · ${esc(t("cal_format_"+e.format))}
+          ${e.assignee_id?" · "+esc(nameOf(e.assignee_id)):""}
+          ${e.visual_caption?" · "+esc(e.visual_caption):""}</small></span>
+        <span class="cal-status-chip cal-st-${esc(e.status)}">${esc(t("cal_status_"+e.status))}</span>
+        ${e.task_id&&tasks.some(x=>x.id===e.task_id)
+          ?`<button type="button" class="btn ghost small-btn" data-cal-task="${e.id}">${esc(t("cal_open_task"))}</button>`
+          :`<button type="button" class="btn dark small-btn" data-cal-create-task="${e.id}">${esc(t("cal_create_task"))}</button>`}
+      </div>`).join("")}</div>`
+      :emptyState(t("cal_none_month"),"spark");
+  }else{
+    const first=new Date(Date.UTC(cur.year,cur.month-1,1));
+    const lead=(first.getUTCDay()+6)%7; // Monday first
+    const daysInMonth=new Date(Date.UTC(cur.year,cur.month,0)).getUTCDate();
+    const prevDays=new Date(Date.UTC(cur.year,cur.month-1,0)).getUTCDate();
+    const today=yangonDate();
+    const weekdayFmt=new Intl.DateTimeFormat(
+      window.I18N&&I18N.lang==="my"?"my-MM":"en-GB",
+      {timeZone:"UTC",weekday:"short"});
+    const heads=[...Array(7)].map((_,i)=>
+      `<div class="cal-weekday">${esc(weekdayFmt.format(new Date(Date.UTC(2024,0,1+i))))}</div>`).join("");
+    let cells="";
+    for(let i=0;i<42;i++){
+      const dayNum=i-lead+1;
+      let y=cur.year,m=cur.month,d=dayNum,outside=false;
+      if(dayNum<1){outside=true;d=prevDays+dayNum;
+        m=cur.month-1;if(m<1){m=12;y--;}}
+      else if(dayNum>daysInMonth){outside=true;d=dayNum-daysInMonth;
+        m=cur.month+1;if(m>12){m=1;y++;}}
+      const dateStr=y+"-"+String(m).padStart(2,"0")+"-"+String(d).padStart(2,"0");
+      const dayEntries=clientEntries(client).filter(e=>e.entry_date===dateStr);
+      cells+=`<div class="cal-cell ${outside?"outside":""} ${dateStr===today?"today":""}"
+          data-cal-date="${dateStr}" role="button" tabindex="0"
+          aria-label="${esc(fmtCalDate(dateStr))}">
+        <span class="cal-daynum">${d}</span>
+        <span class="cal-cell-entries">
+          ${dayEntries.slice(0,3).map(calEntryChip).join("")}
+          ${dayEntries.length>3?`<button type="button" class="cal-more"
+            data-cal-more="1">${esc(t("cal_more",{n:dayEntries.length-3}))}</button>`:""}
+        </span></div>`;
+    }
+    body=`<div class="cal-grid-wrap"><div class="cal-grid">${heads}${cells}</div></div>`;
+  }
+  pane.innerHTML=`<section class="panel cal-panel">
+    <div class="cal-toolbar">
+      <div class="cal-month-nav">
+        <button type="button" id="calPrevBtn" class="btn ghost icon-btn"
+          aria-label="${esc(t("cal_prev_month"))}">‹</button>
+        <h3>${esc(fmtMonthTitle(cur.year,cur.month))}</h3>
+        <button type="button" id="calNextBtn" class="btn ghost icon-btn"
+          aria-label="${esc(t("cal_next_month"))}">›</button>
+        <button type="button" id="calTodayBtn" class="btn ghost small-btn">${esc(t("cal_today"))}</button>
+      </div>
+      <div class="row gap wrap cal-actions">
+        <div class="cal-mode-toggle" role="group" aria-label="${esc(t("cal_title"))}">
+          <button type="button" data-cal-mode="month" class="${calendarMode==="month"?"active":""}">${esc(t("cal_view_month"))}</button>
+          <button type="button" data-cal-mode="list" class="${calendarMode==="list"?"active":""}">${esc(t("cal_view_list"))}</button>
+        </div>
+        <button type="button" id="calCopyBtn" class="btn ghost">${esc(t("cal_copy"))}</button>
+        <button type="button" id="calCsvBtn" class="btn ghost">${esc(t("cal_export_csv"))}</button>
+        ${canEditCalendar()?`<button type="button" id="calAddBtn" class="btn primary">${esc(t("cal_add"))}</button>`:""}
+      </div>
+    </div>
+    <div class="cal-summary">
+      <span>${esc(t("cal_summary",{planned:st.planned,posted:st.posted,remaining:st.remaining}))}</span>
+      ${st.quota?`<span>${esc(t("cal_quota_progress",{posted:st.posted,quota:st.quota}))}</span>`:""}
+      <span class="client-progress cal-progress" aria-hidden="true"><i style="width:${pct}%"></i></span>
+    </div>
+    ${body}
+  </section>`;
+  const moveMonth=delta=>{
+    let {year,month}=ensureCalendarCursor();
+    month+=delta;
+    if(month<1){month=12;year--;}if(month>12){month=1;year++;}
+    calendarCursor={year,month};lastClientDetailSig="";renderClientDetail();};
+  $("calPrevBtn").onclick=()=>moveMonth(-1);
+  $("calNextBtn").onclick=()=>moveMonth(1);
+  $("calTodayBtn").onclick=()=>{calendarCursor=currentMonthCursor();
+    lastClientDetailSig="";renderClientDetail();};
+  pane.querySelectorAll("[data-cal-mode]").forEach(b=>b.onclick=()=>{
+    calendarMode=b.dataset.calMode;lastClientDetailSig="";renderClientDetail();});
+  const addBtn=$("calAddBtn");
+  if(addBtn)addBtn.onclick=()=>{
+    const cur2=ensureCalendarCursor(),today=yangonDate();
+    const inMonth=monthKeyOf(today)===cur2.year+"-"+String(cur2.month).padStart(2,"0");
+    openCalendarEntry(null,inMonth?today
+      :cur2.year+"-"+String(cur2.month).padStart(2,"0")+"-01");};
+  $("calCopyBtn").onclick=copyCalendarMonth;
+  $("calCsvBtn").onclick=exportCalendarCsv;
+  pane.querySelectorAll("[data-cal-entry]").forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    openCalendarEntry(calendarEntries.find(x=>x.id===b.dataset.calEntry));});
+  pane.querySelectorAll("[data-cal-more]").forEach(b=>b.onclick=e=>{
+    e.stopPropagation();calendarMode="list";
+    lastClientDetailSig="";renderClientDetail();});
+  pane.querySelectorAll("[data-cal-date]").forEach(cell=>{
+    const open=()=>{if(canEditCalendar())openCalendarEntry(null,cell.dataset.calDate);};
+    cell.onclick=open;
+    cell.onkeydown=e=>{if(e.key==="Enter")open();};});
+  pane.querySelectorAll("[data-cal-row]").forEach(row=>
+    row.onclick=()=>openCalendarEntry(
+      calendarEntries.find(x=>x.id===row.dataset.calRow)));
+  pane.querySelectorAll("[data-cal-task]").forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    const entry=calendarEntries.find(x=>x.id===b.dataset.calTask);
+    const task=entry&&tasks.find(x=>x.id===entry.task_id);
+    if(task)openTask(task);});
+  pane.querySelectorAll("[data-cal-create-task]").forEach(b=>b.onclick=async e=>{
+    e.stopPropagation();
+    const entry=calendarEntries.find(x=>x.id===b.dataset.calCreateTask);
+    if(entry)await createTaskFromCalendar(entry);});
+}
+function fillCalendarOptions(entry){
+  const fill=(id,values,prefix,current)=>{
+    $(id).innerHTML=values.map(v=>
+      `<option value="${v}" ${current===v?"selected":""}>${esc(t(prefix+v))}</option>`).join("");};
+  fill("calPlatform",CAL_PLATFORMS,"cal_platform_",entry?.platform||"facebook");
+  fill("calFormat",CAL_FORMATS,"cal_format_",entry?.format||"static");
+  fill("calStatus",CAL_STATUSES,"cal_status_",entry?.status||"idea");
+  $("calAssignee").innerHTML=`<option value="">${esc(t("unassigned"))}</option>`+
+    profiles.filter(p=>p.active).map(p=>
+      `<option value="${p.id}" ${entry?.assignee_id===p.id?"selected":""}>${esc(p.display_name)} (${esc(ROLES[p.role]||"")})</option>`).join("");}
+function openCalendarEntry(entry,dateStr){
+  const client=selectedClient();if(!client)return;
+  editingCalendarEntryId=entry?.id||null;
+  $("calendarModalTitle").textContent=t(entry?"cal_entry_edit":"cal_entry_new");
+  $("calendarModalClient").textContent=client.name+" · "+t("cal_title");
+  $("calTitle").value=entry?.title||"";
+  $("calDate").value=entry?.entry_date||dateStr||yangonDate();
+  $("calTime").value=(entry?.entry_time||"").slice(0,5);
+  $("calVisualCaption").value=entry?.visual_caption||"";
+  $("calContentDirections").value=entry?.content_directions||"";
+  $("calPostLink").value=entry?.post_link||"";
+  $("calError").textContent="";
+  fillCalendarOptions(entry);
+  const task=entry?.task_id?tasks.find(x=>x.id===entry.task_id):null;
+  $("calendarCreateTaskBtn").textContent=t(task?"cal_open_task":"cal_create_task");
+  $("deleteCalendarBtn").classList.toggle("hidden",
+    !(entry&&(me.role==="owner"||["account","hr"].includes(me.role)
+      ||entry.created_by===me.id)));
+  $("calendarModal").classList.remove("hidden");
+  $("calTitle").focus();}
+function closeCalendarEntry(){$("calendarModal").classList.add("hidden");}
+async function saveCalendarRecord(payload,id){
+  if(DEMO){const d=demoDB();
+    const row=(d.calendar||[]).find(e=>e.id===id);
+    if(row)Object.assign(row,payload,{updated_at:nowISO()});
+    else d.calendar.push({id,created_by:me.id,task_id:null,
+      created_at:nowISO(),...payload});
+    if(!demoSave(d))return null;
+    return d.calendar.find(e=>e.id===id);}
+  const{data,error}=await sb.from("content_calendar")
+    .upsert({id,...payload},{onConflict:"id"}).select().single();
+  if(error){toast(t("save_failed",{msg:error.message}));return null;}
+  return data;}
+async function saveCalendarEntry(){
+  const client=selectedClient();if(!client)return null;
+  const title=$("calTitle").value.trim(),date=$("calDate").value;
+  if(!title){$("calError").textContent=t("cal_title_required");
+    $("calTitle").focus();return null;}
+  if(!date){$("calError").textContent=t("cal_date_required");
+    $("calDate").focus();return null;}
+  const existing=calendarEntries.find(e=>e.id===editingCalendarEntryId);
+  const payload={client_id:client.id,entry_date:date,
+    entry_time:$("calTime").value||null,title,
+    platform:$("calPlatform").value,format:$("calFormat").value,
+    status:$("calStatus").value,
+    visual_caption:$("calVisualCaption").value.trim(),
+    content_directions:$("calContentDirections").value.trim(),
+    assignee_id:$("calAssignee").value||null,
+    post_link:$("calPostLink").value.trim(),
+    task_id:existing?.task_id||null,
+    created_by:existing?.created_by||me.id};
+  const saved=await saveCalendarRecord(payload,editingCalendarEntryId||uid());
+  if(!saved)return null;
+  editingCalendarEntryId=saved.id;
+  await logActivity("calendar_saved",
+    "Content Calendar: "+client.name+" — "+title,client.name,
+    "content_calendar",saved.id);
+  return saved;}
+async function deleteCalendarEntry(){
+  const entry=calendarEntries.find(e=>e.id===editingCalendarEntryId);
+  if(!entry||!confirm(t("cal_delete_confirm")))return;
+  if(DEMO){const d=demoDB();
+    d.calendar=(d.calendar||[]).filter(e=>e.id!==entry.id);
+    d.tasks.forEach(x=>{if(x.calendar_entry_id===entry.id)x.calendar_entry_id=null;});
+    demoSave(d);}
+  else{const{error}=await sb.from("content_calendar").delete().eq("id",entry.id);
+    if(error){toast(t("save_failed",{msg:error.message}));return;}}
+  closeCalendarEntry();lastClientDetailSig="";
+  toast(t("cal_deleted"));await loadAll();}
+async function createTaskFromCalendar(entry){
+  const client=clientById(entry.client_id)||selectedClient();
+  if(!client)return null;
+  const existing=entry.task_id?tasks.find(x=>x.id===entry.task_id):null;
+  if(existing){openTask(existing);return existing;}
+  const deadline=new Date(entry.entry_date+"T"
+    +(entry.entry_time?entry.entry_time.slice(0,5):"17:00")+":00+06:30").toISOString();
+  const created=await createTask({title:entry.title,client_name:client.name,
+    client_id:client.id,calendar_entry_id:entry.id,
+    visual_caption:entry.visual_caption||"",
+    content_directions:entry.content_directions||"",
+    status:"brief",priority:"normal",assignee_id:entry.assignee_id||null,
+    deadline,attachment_url:entry.post_link||""});
+  if(!created)return null;
+  await saveCalendarRecord({client_id:client.id,entry_date:entry.entry_date,
+    entry_time:entry.entry_time||null,title:entry.title,
+    platform:entry.platform,format:entry.format,status:entry.status,
+    visual_caption:entry.visual_caption||"",
+    content_directions:entry.content_directions||"",
+    assignee_id:entry.assignee_id||null,post_link:entry.post_link||"",
+    task_id:created.id,created_by:entry.created_by||me.id},entry.id);
+  toast(t("cal_task_created"));lastClientDetailSig="";
+  await loadAll();
+  return tasks.find(x=>x.id===created.id)||created;}
+function buildCalendarText(client,year,month){
+  const list=entriesForMonth(client,year,month);
+  const lines=[client.name+" — "+t("cal_title")+" · "+fmtMonthTitle(year,month),""];
+  if(!list.length)lines.push(t("cal_none_month"));
+  list.forEach(e=>{
+    lines.push(e.entry_date+(e.entry_time?" "+e.entry_time.slice(0,5):"")
+      +" | "+t("cal_platform_"+e.platform)+" | "+t("cal_format_"+e.format)
+      +" | "+e.title+" | "+t("cal_status_"+e.status)
+      +(e.assignee_id?" | "+nameOf(e.assignee_id):""));
+    if(e.visual_caption)lines.push("  Visual Caption: "+e.visual_caption);
+    if(e.content_directions)lines.push("  Content Directions: "+e.content_directions);
+    if(e.post_link)lines.push("  "+e.post_link);});
+  return lines.join("\n");}
+function csvCell(v){
+  const s=String(v??"");
+  return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
+function buildCalendarCsv(client,year,month){
+  const head=["Client","Date","Time","Platform","Format","Title","Visual Caption",
+    "Content Directions","Status","Assignee","Post link","Task stage"];
+  const rows=entriesForMonth(client,year,month).map(e=>{
+    const task=e.task_id?tasks.find(x=>x.id===e.task_id):null;
+    return [client.name,e.entry_date,(e.entry_time||"").slice(0,5),
+      t("cal_platform_"+e.platform),t("cal_format_"+e.format),e.title,
+      e.visual_caption||"",e.content_directions||"",t("cal_status_"+e.status),
+      e.assignee_id?nameOf(e.assignee_id):"",e.post_link||"",
+      task?statusLabel(task.status):""].map(csvCell).join(",");});
+  return [head.map(csvCell).join(","),...rows].join("\n");}
+async function copyCalendarMonth(){
+  const client=selectedClient();if(!client)return;
+  const cur=ensureCalendarCursor();
+  const text=buildCalendarText(client,cur.year,cur.month);
+  try{await navigator.clipboard.writeText(text);toast(t("cal_copied"));}
+  catch(e){toast(t("report_copy_failed"));}}
+function exportCalendarCsv(){
+  const client=selectedClient();if(!client)return;
+  const cur=ensureCalendarCursor();
+  const csv="\ufeff"+buildCalendarCsv(client,cur.year,cur.month);
+  const name=(client.name||"client").replace(/[^\w-]+/g,"-")
+    +"-content-calendar-"+cur.year+"-"+String(cur.month).padStart(2,"0")+".csv";
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+window.Clients={openClient,closeClientDetail,startNewClient,saveSelectedClient,
+  saveCalendarEntry,createTaskFromCalendar,buildCalendarText,buildCalendarCsv,
+  monthStats,seedClients,blankClient,
+  _state:()=>({clients,calendarEntries,selectedClientId,clientTab,calendarCursor})};
+
+
 function fillPriorityOptions(){
   const sel=$("tPriority"),cur=sel.value||"normal";
   sel.innerHTML=["low","normal","high","urgent"].map(v=>
@@ -2631,6 +3434,31 @@ function bindUI(){
     $("boardAssigneeFilter").value="";$("boardPriorityFilter").value="";
     renderBoard();};
   $("newTaskBtn").onclick=()=>openTask(null);
+  /* clients + content calendar */
+  $("addClientBtn").onclick=startNewClient;
+  $("clientBackBtn").onclick=closeClientDetail;
+  $("clientSearch").addEventListener("input",renderClientList);
+  $("clientStatusFilter").addEventListener("change",renderClientList);
+  document.querySelectorAll("[data-client-tab]").forEach(b=>b.onclick=()=>{
+    clientTab=b.dataset.clientTab;lastClientDetailSig="";renderClientDetail();});
+  document.querySelectorAll("[data-close-calendar]").forEach(b=>
+    b.onclick=closeCalendarEntry);
+  $("saveCalendarBtn").onclick=async()=>{
+    const saved=await saveCalendarEntry();
+    if(saved){closeCalendarEntry();lastClientDetailSig="";
+      toast(t("cal_saved"));await loadAll();}};
+  $("deleteCalendarBtn").onclick=deleteCalendarEntry;
+  $("calendarCreateTaskBtn").onclick=async()=>{
+    const entry=calendarEntries.find(e=>e.id===editingCalendarEntryId);
+    const existing=entry?.task_id?tasks.find(x=>x.id===entry.task_id):null;
+    if(existing){closeCalendarEntry();openTask(existing);return;}
+    const saved=await saveCalendarEntry();
+    if(!saved)return;
+    closeCalendarEntry();
+    await loadAll();
+    const fresh=calendarEntries.find(e=>e.id===saved.id)||saved;
+    const created=await createTaskFromCalendar(fresh);
+    if(created)openTask(created);};
   $("saveTaskBtn").onclick=saveTask;
   document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>
     $("taskModal").classList.add("hidden"));
@@ -2692,7 +3520,7 @@ function bindUI(){
       return;}
     if(e.key==="Escape"){$("notifPanel").classList.add("hidden");closeDailyReport();
       closeMoreSheet();closeProfile();$("memberModal").classList.add("hidden");
-      $("memePicker").classList.add("hidden");}});
+      $("memePicker").classList.add("hidden");closeCalendarEntry();}});
   $("notifMarkAll").onclick=markAllNotificationsRead;
   $("notifEnableBtn").onclick=enableBrowserNotifications;
   $("sideProfileBtn").onclick=openProfile;
