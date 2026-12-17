@@ -117,7 +117,16 @@ en: {
   shan_stand:"Stand", shan_next:"Next round",
   shan_you:"You {v} points", shan_bot_win:"Bot {n}: {v} — you win +10",
   shan_bot_lose:"Bot {n}: {v} — you lose −10", shan_bot_draw:"Bot {n}: {v} — draw",
-  shan_points:"Points: {p}"
+  shan_points:"Points: {p}",
+  you:"You", bot_name:"Bot {n}", captured:"Captured",
+  chess_white:"White pieces", chess_black:"Black pieces",
+  table_win_sub:"Winner at the table",
+  uno_hint:"Match the colour or number. Glowing cards can be played.",
+  uno_direction:"Play direction", draw_pile:"Draw pile",
+  waiting_deal:"Waiting for the deal", points_value:"{v} points",
+  pot:"Pot", round_value:"Round {n}", shan_ready:"Ready to deal",
+  shan_round_win:"You win this round!", shan_round_lose:"Bots take this round",
+  shan_round_draw:"Round drawn"
 },
 my: {
   app_subtitle:"Agency team workspace — အလုပ်ဝင် / task / chat / games",
@@ -229,7 +238,16 @@ my: {
   shan_stand:"ဒီအတိုင်း Stand", shan_next:"နောက်တစ်ပွဲ",
   shan_you:"မင်း {v} မှတ်", shan_bot_win:"Bot {n}: {v} — မင်းနိုင် +10",
   shan_bot_lose:"Bot {n}: {v} — မင်းရှုံး −10", shan_bot_draw:"Bot {n}: {v} — သရေ",
-  shan_points:"Points: {p}"
+  shan_points:"Points: {p}",
+  you:"မင်း", bot_name:"Bot {n}", captured:"စားထားပြီး",
+  chess_white:"အဖြူရုပ်", chess_black:"အမည်းရုပ်",
+  table_win_sub:"ဝိုင်းမှာ နိုင်သွားပြီ",
+  uno_hint:"တူတဲ့ အရောင်/နံပါတ် ချပါ။ တောက်နေတဲ့ကတ် ချလို့ရတယ်။",
+  uno_direction:"အလှည့် လည်တဲ့ဘက်", draw_pile:"ဆွဲမယ့်ကတ်ပုံ",
+  waiting_deal:"ကတ်ဝေဖို့ စောင့်နေတယ်", points_value:"{v} မှတ်",
+  pot:"ဝိုင်းကြေး Pot", round_value:"အပွဲ {n}", shan_ready:"ကတ်ဝေဖို့ အဆင်သင့်",
+  shan_round_win:"ဒီပွဲ မင်းနိုင်ပြီ!", shan_round_lose:"ဒီပွဲ Bot တွေ နိုင်သွားပြီ",
+  shan_round_draw:"ဒီပွဲ သရေ"
 }
 };
 let lang = localStorage.getItem("wf_lang") || "my";
