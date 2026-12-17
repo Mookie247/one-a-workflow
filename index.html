@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ONE.A Workflow</title>
+<meta name="theme-color" content="#111111">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+</head>
+<body>
+<div id="demoBanner" class="demo-banner hidden">DEMO MODE — စမ်းသပ်ကြည့်ဖို့ပဲ၊ real team data မဟုတ်ပါ (localStorage)</div>
+
+<!-- LOGIN -->
+<section id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div class="logo-mark">1</div>
+    <h1>ONE.A <span>Workflow</span></h1>
+    <p class="muted">Agency team workspace — အလုပ်ဝင် / task / chat / games</p>
+    <div id="realLogin">
+      <label>Email<input id="loginEmail" type="email" autocomplete="email" placeholder="you@oneagencymm.com"></label>
+      <label>Password<input id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••"></label>
+      <button id="loginBtn" class="btn primary big">Login ဝင်မယ်</button>
+      <p id="loginError" class="error"></p>
+      <p class="muted small">Account မရှိသေးရင် Owner / HR ကို ပြောပါ။ Self sign-up ပိတ်ထားပါတယ်။</p>
+    </div>
+    <div id="demoLogin" class="hidden">
+      <p class="muted">Demo role တစ်ခုရွေးပြီး အကုန်စမ်းကြည့်ပါ:</p>
+      <div class="demo-roles" id="demoRoles"></div>
+    </div>
+  </div>
+</section>
+
+<!-- APP -->
+<section id="appView" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand"><div class="logo-mark small">1</div><div><strong>ONE.A</strong><small>Workflow</small></div></div>
+    <nav id="mainNav">
+      <button data-view="dashboard" class="active">🏠 Dashboard</button>
+      <button data-view="tasks">🗂️ Tasks အလုပ်</button>
+      <button data-view="attendance">🕘 Check In/Out</button>
+      <button data-view="activity">📜 Activity</button>
+      <button data-view="chat">💬 Group Chat</button>
+      <button data-view="games">🎮 Games</button>
+      <button data-view="team" id="navTeam">👥 Team</button>
+    </nav>
+    <div class="side-user">
+      <div id="meName">—</div><div id="meRole" class="role-pill">—</div>
+      <button id="logoutBtn" class="btn ghost">Logout</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- DASHBOARD -->
+    <div class="view" id="view-dashboard">
+      <h2>Dashboard</h2>
+      <div class="cards" id="dashCards"></div>
+      <div class="panel"><h3>ဒီနေ့ အခြေအနေ Today</h3><div id="dashToday"></div></div>
+      <div class="panel"><h3>နောက်ဆုံး Activity</h3><div id="dashActivity"></div></div>
+    </div>
+
+    <!-- TASKS -->
+    <div class="view hidden" id="view-tasks">
+      <div class="row between wrap"><h2>Tasks — Workflow Board</h2>
+        <button id="newTaskBtn" class="btn primary">+ Task အသစ် (Brief)</button></div>
+      <p class="muted small">Account Brief → Content → Graphic → Internal Review → Approve → Posted / Done</p>
+      <div class="row wrap gap">
+        <input id="taskSearch" placeholder="🔎 client / task ရှာ">
+        <select id="taskFilterMine"><option value="">အကုန် All</option><option value="mine">ကိုယ့်အလုပ် My tasks</option></select>
+      </div>
+      <div id="board" class="board"></div>
+    </div>
+
+    <!-- ATTENDANCE -->
+    <div class="view hidden" id="view-attendance">
+      <h2>Check In / Check Out</h2>
+      <div class="panel center">
+        <div id="clock" class="clock">--:--:--</div>
+        <div id="attStatus" class="muted">—</div>
+        <div id="geoStatus" class="geo-status muted">📍 Location မစစ်ရသေးပါ — Check-in က ရုံး location အတွင်းမှာမှ Active ဖြစ်ပါမယ်။</div>
+        <div class="row center gap wrap">
+          <button id="refreshGeoBtn" class="btn ghost">📍 Location စစ်မယ်</button>
+          <button id="checkInBtn" class="btn primary big" disabled>✅ Check In ဝင်မယ်</button>
+          <button id="checkOutBtn" class="btn dark big">🏁 Check Out ထွက်မယ်</button>
+        </div>
+        <p class="muted small">Check-in: ရုံး radius အတွင်းမှာပဲ ရပါတယ်။ Check-out: client meeting ကနေ ပြန်ထွက်ရတာမျိုး ရှိနိုင်လို့ ဘယ်နေရာကမဆို ရပါတယ် — ဒါပေမဲ့ ရုံးအပြင်က check-out ဆိုရင် HR မြင်အောင် flag ပြထားပါမယ်။</p>
+        <p class="muted small">🔒 Privacy: location ကို check-in / check-out နှိပ်တဲ့ အချိန်မှာပဲ ဖတ်ပါတယ်။ အမြဲတမ်း tracking မလုပ်ပါ။</p>
+      </div>
+      <div class="panel hidden" id="officeSettingsPanel">
+        <h3>🏢 ရုံး Location သတ်မှတ်ရန် (Owner / HR)</h3>
+        <p class="muted small">ရုံးမှာ ကိုယ်တိုင်ရောက်နေချိန် "ဒီနေရာကို ရုံးအဖြစ် သတ်မှတ်မယ်" ကို နှိပ်တာ အတိကျဆုံးပါ။ Radius default 200m (အဆောက်အအုံအတွင်း GPS လွဲတတ်လို့)။</p>
+        <div class="row wrap gap">
+          <label class="grow">Latitude<input id="officeLat" type="number" step="any" placeholder="ဥပမာ 16.8xxxxx"></label>
+          <label class="grow">Longitude<input id="officeLng" type="number" step="any" placeholder="ဥပမာ 96.1xxxxx"></label>
+          <label class="grow">Radius (metres)<input id="officeRadius" type="number" min="20" max="5000" step="10" value="200"></label>
+        </div>
+        <div class="row wrap gap">
+          <button id="setOfficeHereBtn" class="btn dark">📍 ဒီနေရာကို ရုံးအဖြစ် သတ်မှတ်မယ်</button>
+          <button id="saveOfficeBtn" class="btn primary">Save သိမ်းမယ်</button>
+        </div>
+        <p id="officeSettingsStatus" class="muted small"></p>
+      </div>
+      <div class="panel"><h3 id="attListTitle">ဒီနေ့ မှတ်တမ်း</h3><div id="attList"></div></div>
+    </div>
+
+    <!-- ACTIVITY -->
+    <div class="view hidden" id="view-activity">
+      <h2>Activity View</h2>
+      <div class="row wrap gap">
+        <select id="actPerson"><option value="">လူ အကုန်</option></select>
+        <input id="actClient" placeholder="Client name">
+        <input id="actDate" type="date">
+        <button id="actClear" class="btn ghost">Clear</button>
+      </div>
+      <div class="panel"><div id="activityList"></div></div>
+    </div>
+
+    <!-- CHAT -->
+    <div class="view hidden" id="view-chat">
+      <h2>Group Chat</h2>
+      <div class="chat-layout">
+        <div class="panel channels">
+          <div id="channelList"></div>
+          <button id="newChannelBtn" class="btn ghost">+ Client channel</button>
+        </div>
+        <div class="panel chat-main">
+          <h3 id="chatTitle">#general</h3>
+          <div id="messages" class="messages"></div>
+          <div class="row gap">
+            <input id="msgInput" placeholder="Message ရေးပါ… (Enter = ပို့)" class="grow">
+            <button id="sendMsgBtn" class="btn primary">ပို့မယ်</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- GAMES -->
+    <div class="view hidden" id="view-games">
+      <h2>Games — အနားယူချိန် 🎮</h2>
+      <div class="row wrap gap" id="gameTabs">
+        <button data-game="chess" class="btn dark">♟️ Chess</button>
+        <button data-game="uno" class="btn dark">🃏 UNO</button>
+        <button data-game="shan" class="btn dark">🎴 Shan Koe Mee ရှမ်းကိုးမီး</button>
+      </div>
+      <div id="gameArea" class="panel"></div>
+      <div class="panel"><h3>🏆 Game Scores</h3><div id="scoreList"></div></div>
+    </div>
+
+    <!-- TEAM -->
+    <div class="view hidden" id="view-team">
+      <h2>Team — Staff & Roles</h2>
+      <p class="muted small">Real mode: Owner က Supabase Auth မှာ user အရင်ဆောက်ပြီး ဒီမှာ role သတ်မှတ်ပါ (README ကြည့်ပါ)။</p>
+      <div class="panel"><div id="teamList"></div></div>
+    </div>
+  </main>
+</section>
+
+<!-- TASK MODAL -->
+<div id="taskModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="row between"><h3 id="taskModalTitle">Task</h3><button class="btn ghost" data-close>✕</button></div>
+    <label>Title<input id="tTitle" placeholder="ဥပမာ: Christmas static post"></label>
+    <label>Client<input id="tClient" placeholder="Client name"></label>
+    <label>Brief / Direction<textarea id="tBrief" rows="3"></textarea></label>
+    <div class="row wrap gap">
+      <label class="grow">Status<select id="tStatus"></select></label>
+      <label class="grow">Priority<select id="tPriority">
+        <option value="low">Low</option><option value="normal" selected>Normal</option>
+        <option value="high">High</option><option value="urgent">Urgent 🔥</option></select></label>
+    </div>
+    <div class="row wrap gap">
+      <label class="grow">Assignee တာဝန်ခံ<select id="tAssignee"></select></label>
+      <label class="grow">Deadline<input id="tDeadline" type="datetime-local"></label>
+    </div>
+    <label>Drive / Attachment link<input id="tLink" placeholder="https://drive.google.com/…"></label>
+    <div class="row gap wrap">
+      <button id="saveTaskBtn" class="btn primary">Save သိမ်းမယ်</button>
+      <button id="revisionBtn" class="btn ghost">↩ Revision တောင်းမယ်</button>
+      <button id="deleteTaskBtn" class="btn danger">Delete</button>
+    </div>
+    <hr>
+    <h4>Comments</h4><div id="taskComments"></div>
+    <div class="row gap"><input id="commentInput" class="grow" placeholder="Comment ရေးပါ…">
+      <button id="addCommentBtn" class="btn dark">ထည့်မယ်</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="games.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

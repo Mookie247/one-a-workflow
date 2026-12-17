@@ -1,0 +1,449 @@
+-- ============================================================
+-- ONE.A Workflow — Supabase schema (run once in SQL Editor)
+-- New project only. Do NOT run in the F5 / ONE.A website projects.
+-- Security model: login required for everything (no anon access),
+-- Row Level Security on every table, role checks in policies.
+-- Roles: owner / hr / account / content / graphic
+-- ============================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------- tables ----------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null unique,
+  display_name text not null,
+  role text not null check (role in ('owner','hr','account','content','graphic')),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.tasks (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  client_name text not null default '',
+  brief text not null default '',
+  status text not null default 'brief'
+    check (status in ('brief','content','graphic','review','approve','posted','done')),
+  priority text not null default 'normal'
+    check (priority in ('low','normal','high','urgent')),
+  assignee_id uuid references public.profiles(id) on delete set null,
+  created_by uuid references public.profiles(id) on delete set null,
+  deadline timestamptz,
+  attachment_url text not null default '',
+  revision_count int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.task_comments (
+  id uuid primary key default gen_random_uuid(),
+  task_id uuid not null references public.tasks(id) on delete cascade,
+  author_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.attendance (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  work_date date not null default (now() at time zone 'Asia/Yangon')::date,
+  check_in timestamptz,
+  check_out timestamptz,
+  is_late boolean not null default false,
+  note text not null default '',
+  -- geofence evidence (location read only at check-in/out moment)
+  check_in_lat double precision,
+  check_in_lng double precision,
+  check_in_distance_m double precision,
+  check_in_accuracy_m double precision,
+  check_out_lat double precision,
+  check_out_lng double precision,
+  check_out_distance_m double precision,
+  check_out_accuracy_m double precision,
+  check_out_outside boolean not null default false,
+  unique (user_id, work_date)
+);
+-- for databases created before the geofence columns existed
+alter table public.attendance add column if not exists check_in_lat double precision;
+alter table public.attendance add column if not exists check_in_lng double precision;
+alter table public.attendance add column if not exists check_in_distance_m double precision;
+alter table public.attendance add column if not exists check_in_accuracy_m double precision;
+alter table public.attendance add column if not exists check_out_lat double precision;
+alter table public.attendance add column if not exists check_out_lng double precision;
+alter table public.attendance add column if not exists check_out_distance_m double precision;
+alter table public.attendance add column if not exists check_out_accuracy_m double precision;
+alter table public.attendance add column if not exists check_out_outside boolean not null default false;
+
+-- office geofence (singleton row id=1; pin is set by Owner/HR in the app
+-- while physically at the office — no coordinates are hardcoded here)
+create table if not exists public.office_settings (
+  id int primary key check (id = 1),
+  office_name text not null default 'Office',
+  latitude double precision check (latitude between -90 and 90),
+  longitude double precision check (longitude between -180 and 180),
+  radius_m int not null default 200 check (radius_m between 20 and 5000),
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.activity_log (
+  id uuid primary key default gen_random_uuid(),
+  actor_id uuid references public.profiles(id) on delete set null,
+  action text not null,
+  entity_type text not null default '',
+  entity_id text not null default '',
+  client_name text not null default '',
+  detail text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.channels (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  kind text not null default 'team' check (kind in ('team','client')),
+  client_name text not null default '',
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  channel_id uuid not null references public.channels(id) on delete cascade,
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 4000),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.game_scores (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  game text not null check (game in ('chess','uno','shan')),
+  result text not null default '',
+  score int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_tasks_status on public.tasks(status);
+create index if not exists idx_tasks_assignee on public.tasks(assignee_id);
+create index if not exists idx_messages_channel on public.messages(channel_id, created_at);
+create index if not exists idx_activity_created on public.activity_log(created_at desc);
+create index if not exists idx_attendance_date on public.attendance(work_date);
+
+-- ---------- helpers ----------
+create or replace function public.current_role()
+returns text language sql stable security definer set search_path = public as $$
+  select role from public.profiles where id = auth.uid() and active
+$$;
+
+create or replace function public.is_owner()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.current_role() = 'owner', false)
+$$;
+
+create or replace function public.is_hr_or_owner()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.current_role() in ('owner','hr'), false)
+$$;
+
+create or replace function public.haversine_m(
+  lat1 double precision, lng1 double precision,
+  lat2 double precision, lng2 double precision)
+returns double precision language sql immutable as $$
+  select 2 * 6371000 * asin(sqrt(
+    sin(radians(lat2 - lat1) / 2) ^ 2
+    + cos(radians(lat1)) * cos(radians(lat2))
+      * sin(radians(lng2 - lng1) / 2) ^ 2))
+$$;
+
+-- ---------- geofenced check-in / check-out (the enforcement) ----------
+-- The frontend button state is UX only. These RPCs re-validate on the
+-- server: signed-in active profile, office pin set, distance <= radius,
+-- one check-in per Yangon day. Direct attendance INSERT/UPDATE for your
+-- OWN row is blocked by RLS below, so there is no bypass around the RPC.
+-- Check-out is allowed anywhere (client meetings) but flagged outside.
+create or replace function public.check_in(
+  p_lat double precision, p_lng double precision,
+  p_accuracy double precision default null)
+returns public.attendance
+language plpgsql security definer set search_path = public as $$
+declare
+  v_office public.office_settings;
+  v_dist double precision;
+  v_today date := (now() at time zone 'Asia/Yangon')::date;
+  v_late boolean := (now() at time zone 'Asia/Yangon')::time > time '09:00';
+  v_row public.attendance;
+begin
+  if auth.uid() is null or public.current_role() is null then
+    raise exception 'Login လိုပါတယ် (not signed in or no active profile)';
+  end if;
+  if p_lat is null or p_lng is null
+     or p_lat not between -90 and 90 or p_lng not between -180 and 180 then
+    raise exception 'Location မရပါ (valid GPS coordinates required)';
+  end if;
+  select * into v_office from public.office_settings where id = 1;
+  if v_office.latitude is null or v_office.longitude is null then
+    raise exception 'ရုံး location မသတ်မှတ်ရသေးပါ (office location not set by Owner/HR yet)';
+  end if;
+  v_dist := public.haversine_m(p_lat, p_lng, v_office.latitude, v_office.longitude);
+  if v_dist > v_office.radius_m then
+    raise exception 'ရုံးအပြင်မှာ ရှိနေလို့ check-in မရပါ — ရုံးကနေ % m (radius % m)',
+      round(v_dist), v_office.radius_m;
+  end if;
+  select * into v_row from public.attendance
+   where user_id = auth.uid() and work_date = v_today;
+  if found and v_row.check_in is not null then
+    raise exception 'ဒီနေ့ check-in ဝင်ပြီးသားပါ (already checked in today)';
+  end if;
+  if found then
+    update public.attendance set
+      check_in = now(), is_late = v_late,
+      check_in_lat = p_lat, check_in_lng = p_lng,
+      check_in_distance_m = v_dist, check_in_accuracy_m = p_accuracy
+     where id = v_row.id returning * into v_row;
+  else
+    insert into public.attendance
+      (user_id, work_date, check_in, is_late,
+       check_in_lat, check_in_lng, check_in_distance_m, check_in_accuracy_m)
+    values (auth.uid(), v_today, now(), v_late, p_lat, p_lng, v_dist, p_accuracy)
+    returning * into v_row;
+  end if;
+  insert into public.activity_log(actor_id, action, entity_type, entity_id, detail)
+  values (auth.uid(), 'check_in', 'attendance', v_row.id::text,
+          'Check-in ဝင်ပြီ' || case when v_late then ' (Late)' else '' end
+          || ' · ရုံးကနေ ' || round(v_dist) || ' m');
+  return v_row;
+end $$;
+
+create or replace function public.check_out(
+  p_lat double precision default null, p_lng double precision default null,
+  p_accuracy double precision default null)
+returns public.attendance
+language plpgsql security definer set search_path = public as $$
+declare
+  v_office public.office_settings;
+  v_dist double precision;
+  v_outside boolean := true;
+  v_today date := (now() at time zone 'Asia/Yangon')::date;
+  v_row public.attendance;
+begin
+  if auth.uid() is null or public.current_role() is null then
+    raise exception 'Login လိုပါတယ် (not signed in or no active profile)';
+  end if;
+  select * into v_row from public.attendance
+   where user_id = auth.uid() and work_date = v_today;
+  if not found or v_row.check_in is null then
+    raise exception 'ဒီနေ့ check-in မဝင်ရသေးပါ (no check-in today)';
+  end if;
+  if v_row.check_out is not null then
+    raise exception 'Check-out လုပ်ပြီးသားပါ (already checked out)';
+  end if;
+  select * into v_office from public.office_settings where id = 1;
+  if p_lat is not null and p_lng is not null
+     and v_office.latitude is not null and v_office.longitude is not null then
+    v_dist := public.haversine_m(p_lat, p_lng, v_office.latitude, v_office.longitude);
+    v_outside := v_dist > v_office.radius_m;
+  end if;
+  update public.attendance set
+    check_out = now(),
+    check_out_lat = p_lat, check_out_lng = p_lng,
+    check_out_distance_m = v_dist, check_out_accuracy_m = p_accuracy,
+    check_out_outside = v_outside
+   where id = v_row.id returning * into v_row;
+  insert into public.activity_log(actor_id, action, entity_type, entity_id, detail)
+  values (auth.uid(), 'check_out', 'attendance', v_row.id::text,
+          'Check-out ထွက်ပြီ' || case when v_outside then ' (ရုံးအပြင်)' else '' end);
+  return v_row;
+end $$;
+
+revoke all on function public.check_in(double precision, double precision, double precision) from public, anon;
+revoke all on function public.check_out(double precision, double precision, double precision) from public, anon;
+grant execute on function public.check_in(double precision, double precision, double precision) to authenticated;
+grant execute on function public.check_out(double precision, double precision, double precision) to authenticated;
+
+-- ---------- triggers ----------
+create or replace function public.touch_updated_at()
+returns trigger language plpgsql as $$
+begin new.updated_at = now(); return new; end $$;
+
+drop trigger if exists trg_tasks_touch on public.tasks;
+create trigger trg_tasks_touch before update on public.tasks
+  for each row execute function public.touch_updated_at();
+
+-- activity log for task create / status change (server-side, cannot be faked by client)
+create or replace function public.log_task_activity()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.activity_log(actor_id, action, entity_type, entity_id, client_name, detail)
+    values (auth.uid(), 'task_created', 'task', new.id::text, new.client_name,
+            'Task အသစ်: ' || new.title);
+  elsif tg_op = 'UPDATE' and old.status is distinct from new.status then
+    insert into public.activity_log(actor_id, action, entity_type, entity_id, client_name, detail)
+    values (auth.uid(), 'task_status', 'task', new.id::text, new.client_name,
+            new.title || ': ' || old.status || ' → ' || new.status);
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_tasks_activity on public.tasks;
+create trigger trg_tasks_activity after insert or update on public.tasks
+  for each row execute function public.log_task_activity();
+
+-- only Owner may change a role / deactivate someone
+create or replace function public.guard_profile_role()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (new.role is distinct from old.role or new.active is distinct from old.active)
+     and not public.is_owner() then
+    raise exception 'Only Owner can change roles';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_profiles_guard on public.profiles;
+create trigger trg_profiles_guard before update on public.profiles
+  for each row execute function public.guard_profile_role();
+
+-- ---------- RLS ----------
+alter table public.profiles      enable row level security;
+alter table public.tasks         enable row level security;
+alter table public.task_comments enable row level security;
+alter table public.attendance    enable row level security;
+alter table public.office_settings enable row level security;
+alter table public.activity_log  enable row level security;
+alter table public.channels      enable row level security;
+alter table public.messages      enable row level security;
+alter table public.game_scores   enable row level security;
+
+-- profiles: team can see each other; Owner manages; self can edit own name
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles for select to authenticated using (true);
+drop policy if exists profiles_insert on public.profiles;
+-- Owner-only: the very first Owner row is inserted from the SQL Editor
+-- (postgres role, bypasses RLS). Self-insert is NOT allowed, otherwise a
+-- signed-in user could create their own profile with role 'owner'.
+create policy profiles_insert on public.profiles for insert to authenticated
+  with check (public.is_owner());
+drop policy if exists profiles_update on public.profiles;
+create policy profiles_update on public.profiles for update to authenticated
+  using (public.is_owner() or id = auth.uid())
+  with check (public.is_owner() or id = auth.uid());
+drop policy if exists profiles_delete on public.profiles;
+create policy profiles_delete on public.profiles for delete to authenticated
+  using (public.is_owner());
+
+-- tasks: whole team sees the board; Owner/Account create briefs;
+-- assignee, creator, Account and Owner can update; Owner deletes
+drop policy if exists tasks_select on public.tasks;
+create policy tasks_select on public.tasks for select to authenticated using (true);
+drop policy if exists tasks_insert on public.tasks;
+create policy tasks_insert on public.tasks for insert to authenticated
+  with check (public.current_role() in ('owner','account','hr','content','graphic')
+              and created_by = auth.uid());
+drop policy if exists tasks_update on public.tasks;
+create policy tasks_update on public.tasks for update to authenticated
+  using (public.current_role() in ('owner','account')
+         or assignee_id = auth.uid() or created_by = auth.uid())
+  with check (true);
+drop policy if exists tasks_delete on public.tasks;
+create policy tasks_delete on public.tasks for delete to authenticated
+  using (public.is_owner() or created_by = auth.uid());
+
+-- comments
+drop policy if exists comments_select on public.task_comments;
+create policy comments_select on public.task_comments for select to authenticated using (true);
+drop policy if exists comments_insert on public.task_comments;
+create policy comments_insert on public.task_comments for insert to authenticated
+  with check (author_id = auth.uid());
+drop policy if exists comments_delete on public.task_comments;
+create policy comments_delete on public.task_comments for delete to authenticated
+  using (author_id = auth.uid() or public.is_owner());
+
+-- office geofence: team reads the pin/radius; only Owner/HR set it
+drop policy if exists office_select on public.office_settings;
+create policy office_select on public.office_settings for select to authenticated using (true);
+drop policy if exists office_insert on public.office_settings;
+create policy office_insert on public.office_settings for insert to authenticated
+  with check (public.is_hr_or_owner());
+drop policy if exists office_update on public.office_settings;
+create policy office_update on public.office_settings for update to authenticated
+  using (public.is_hr_or_owner()) with check (public.is_hr_or_owner());
+drop policy if exists office_delete on public.office_settings;
+create policy office_delete on public.office_settings for delete to authenticated
+  using (public.is_owner());
+
+-- attendance: own rows readable; HR/Owner see everyone.
+-- NO direct insert/update of your OWN row — check-in/out go through the
+-- geofence RPCs above. HR/Owner may still correct OTHER people's rows.
+drop policy if exists attendance_select on public.attendance;
+create policy attendance_select on public.attendance for select to authenticated
+  using (user_id = auth.uid() or public.is_hr_or_owner());
+drop policy if exists attendance_insert on public.attendance;
+create policy attendance_insert on public.attendance for insert to authenticated
+  with check (public.is_hr_or_owner() and user_id <> auth.uid());
+drop policy if exists attendance_update on public.attendance;
+create policy attendance_update on public.attendance for update to authenticated
+  using (public.is_hr_or_owner() and user_id <> auth.uid())
+  with check (public.is_hr_or_owner() and user_id <> auth.uid());
+drop policy if exists attendance_delete on public.attendance;
+create policy attendance_delete on public.attendance for delete to authenticated
+  using (public.is_hr_or_owner() and user_id <> auth.uid());
+
+-- activity: team timeline readable; you can only log as yourself
+-- (task events are also written by the trigger above)
+drop policy if exists activity_select on public.activity_log;
+create policy activity_select on public.activity_log for select to authenticated using (true);
+drop policy if exists activity_insert on public.activity_log;
+create policy activity_insert on public.activity_log for insert to authenticated
+  with check (actor_id = auth.uid());
+
+-- channels / messages
+drop policy if exists channels_select on public.channels;
+create policy channels_select on public.channels for select to authenticated using (true);
+drop policy if exists channels_insert on public.channels;
+create policy channels_insert on public.channels for insert to authenticated
+  with check (public.current_role() in ('owner','account','hr'));
+drop policy if exists channels_update on public.channels;
+create policy channels_update on public.channels for update to authenticated
+  using (public.is_owner());
+drop policy if exists channels_delete on public.channels;
+create policy channels_delete on public.channels for delete to authenticated
+  using (public.is_owner());
+
+drop policy if exists messages_select on public.messages;
+create policy messages_select on public.messages for select to authenticated using (true);
+drop policy if exists messages_insert on public.messages;
+create policy messages_insert on public.messages for insert to authenticated
+  with check (sender_id = auth.uid());
+drop policy if exists messages_delete on public.messages;
+create policy messages_delete on public.messages for delete to authenticated
+  using (sender_id = auth.uid() or public.is_owner());
+
+-- game scores
+drop policy if exists scores_select on public.game_scores;
+create policy scores_select on public.game_scores for select to authenticated using (true);
+drop policy if exists scores_insert on public.game_scores;
+create policy scores_insert on public.game_scores for insert to authenticated
+  with check (user_id = auth.uid());
+
+-- ---------- realtime ----------
+-- (safe to re-run: ignore "already member" errors if they appear)
+do $$ begin
+  alter publication supabase_realtime add table public.messages;
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.tasks;
+exception when duplicate_object then null; end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.activity_log;
+exception when duplicate_object then null; end $$;
+
+-- ---------- seed office settings (pin intentionally empty) ----------
+insert into public.office_settings (id, radius_m) values (1, 200)
+on conflict (id) do nothing;
+
+-- ---------- seed channels ----------
+insert into public.channels (name, kind) values
+  ('general','team'), ('content','team'), ('graphic','team'), ('account','team')
+on conflict (name) do nothing;
