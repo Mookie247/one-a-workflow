@@ -5,13 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ONE.A Workflow</title>
 <meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ONE.A">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261217-2135">
+<link rel="stylesheet" href="styles.css?v=20261217-2138">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=20261217-2135"></script>
-<script src="i18n.js?v=20261217-2135"></script>
+<script src="config.js?v=20261217-2138"></script>
+<script src="i18n.js?v=20261217-2138"></script>
 </head>
 <body>
 <div id="demoBanner" class="demo-banner hidden" data-i18n="demo_banner">DEMO MODE</div>
@@ -52,16 +59,18 @@
       <button data-view="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="5" height="13" rx="1.5"/></svg><span data-i18n="nav_tasks">Tasks</span></button>
       <button data-view="attendance"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="nav_attendance">Check In / Out</span></button>
       <button data-view="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span data-i18n="nav_activity">Activity</span></button>
-      <button data-view="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg><span data-i18n="nav_chat">Group Chat</span></button>
+      <button data-view="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg><span data-i18n="nav_chat">Group Chat</span><span id="chatNavBadge" class="nav-badge hidden">0</span></button>
       <button data-view="games"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 11v4M5 13h4"/><circle cx="16" cy="11.5" r=".6" fill="currentColor"/><circle cx="18.5" cy="14" r=".6" fill="currentColor"/></svg><span data-i18n="nav_games">Games Lounge</span></button>
       <button data-view="team" id="navTeam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.8"/><path d="M17 15.2c2.4.3 4 1.9 4.6 4.8"/></svg><span data-i18n="nav_team">Team</span></button>
     </nav>
     <div class="side-user">
-      <div class="avatar" id="meAvatar" aria-hidden="true">1</div>
-      <div class="side-user-meta">
-        <div id="meName">—</div>
-        <div id="meRole" class="role-pill">—</div>
-      </div>
+      <button type="button" id="sideProfileBtn" class="side-user-main" aria-label="My Profile">
+        <span class="avatar-wrap"><span class="avatar" id="meAvatar" aria-hidden="true">1</span><span id="meStatusDot" class="status-dot st-available" aria-hidden="true"></span></span>
+        <span class="side-user-meta">
+          <span id="meName">—</span>
+          <span id="meRole" class="role-pill">—</span>
+        </span>
+      </button>
       <button id="logoutBtn" class="btn ghost light" data-i18n="logout">Log out</button>
     </div>
   </aside>
@@ -79,6 +88,27 @@
           <input id="globalSearch" data-i18n-ph="search_ph" placeholder="Search tasks, clients…">
         </label>
         <span id="demoBadgeTop" class="demo-badge hidden" data-i18n="demo_badge">Demo</span>
+        <div class="notif-wrap">
+          <button type="button" id="notifBtn" class="icon-circle-btn" aria-label="Notifications" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+            <span id="notifBadge" class="notif-badge hidden">0</span>
+          </button>
+          <div id="notifPanel" class="notif-panel hidden" role="dialog" aria-label="Notifications">
+            <div class="notif-head">
+              <strong data-i18n="notifications">Notifications</strong>
+              <button type="button" id="notifMarkAll" class="btn ghost small-btn" data-i18n="mark_all_read">Mark all read</button>
+            </div>
+            <div class="notif-perm">
+              <button type="button" id="notifEnableBtn" class="btn dark small-btn" data-i18n="enable_notifications">Enable notifications</button>
+              <span id="notifPermState" class="muted small"></span>
+              <p id="notifIosHint" class="muted small hidden" data-i18n="notif_ios_hint"></p>
+            </div>
+            <div id="notifList" class="notif-list"></div>
+          </div>
+        </div>
+        <button type="button" id="topProfileBtn" class="top-avatar-btn" aria-label="My Profile">
+          <span class="avatar-wrap"><span class="avatar small-avatar" id="meAvatarTop" aria-hidden="true">1</span><span id="meStatusDotTop" class="status-dot st-available" aria-hidden="true"></span></span>
+        </button>
         <div class="lang-toggle" role="group" aria-label="Language">
           <button type="button" data-lang="en">EN</button><button type="button" data-lang="my">မြန်မာ</button>
         </div>
@@ -300,8 +330,64 @@
   </div>
 </div>
 
+<!-- MY PROFILE MODAL -->
+<div id="profileModal" class="modal hidden">
+  <div class="modal-card profile-modal">
+    <div class="card-modal-head">
+      <div><h3 data-i18n="my_profile">My Profile</h3>
+      <p class="muted small" data-i18n="profile_hint"></p></div>
+      <button class="btn ghost icon-btn" data-close-profile aria-label="Close">✕</button>
+    </div>
+    <div class="profile-form">
+      <div class="profile-photo-row">
+        <span class="avatar-wrap"><span class="avatar profile-avatar" id="pAvatarPreview" aria-hidden="true">1</span><span id="pStatusDot" class="status-dot st-available" aria-hidden="true"></span></span>
+        <div class="profile-photo-actions">
+          <label class="btn dark small-btn" for="pPhotoInput" data-i18n="change_photo">Change photo</label>
+          <input id="pPhotoInput" type="file" accept="image/*" class="hidden">
+          <button type="button" id="pRemovePhoto" class="btn ghost small-btn" data-i18n="remove_photo">Remove</button>
+          <p class="muted small" data-i18n="photo_hint"></p>
+        </div>
+      </div>
+      <div class="profile-grid">
+        <label><span data-i18n="f_display_name">Display name *</span><input id="pName" data-i18n-ph="f_display_name_ph"></label>
+        <label><span data-i18n="f_job_title">Job title / Position</span><input id="pTitle" data-i18n-ph="f_job_title_ph"></label>
+        <label><span data-i18n="email">Email</span><input id="pEmail" type="email" placeholder="you@oneagencymm.com"><small id="pEmailHint" class="muted"></small></label>
+        <label><span data-i18n="f_phone">Phone</span><input id="pPhone" type="tel" placeholder="09 xxx xxx xxx"></label>
+        <label><span data-i18n="f_department">Department / Team</span><input id="pDepartment" data-i18n-ph="f_department_ph"></label>
+        <label><span data-i18n="f_birthday">Birthday</span><input id="pBirthday" type="date"></label>
+        <label><span data-i18n="f_status">Availability</span><select id="pStatus"></select></label>
+        <label><span data-i18n="f_status_msg">Status message</span><input id="pStatusMsg" data-i18n-ph="f_status_msg_ph"></label>
+      </div>
+      <label><span data-i18n="f_bio">Bio / About</span><textarea id="pBio" rows="3" data-i18n-ph="f_bio_ph"></textarea></label>
+      <div class="profile-grid">
+        <label><span>Facebook</span><input id="pFacebook" placeholder="facebook.com/…"></label>
+        <label><span>TikTok</span><input id="pTiktok" placeholder="tiktok.com/@…"></label>
+        <label><span>Telegram</span><input id="pTelegram" placeholder="t.me/…"></label>
+        <label><span data-i18n="f_role">Role</span><input id="pRoleText" disabled></label>
+      </div>
+      <p class="muted small" data-i18n="role_managed_hint"></p>
+      <p id="pError" class="error" role="alert"></p>
+      <div class="row gap profile-actions">
+        <button type="button" id="saveProfileBtn" class="btn primary" data-i18n="save_profile">Save profile</button>
+        <button type="button" class="btn ghost" data-close-profile data-i18n="cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MEMBER PROFILE MODAL (read-only) -->
+<div id="memberModal" class="modal hidden">
+  <div class="modal-card profile-modal">
+    <div class="card-modal-head">
+      <h3 data-i18n="member_profile">Member profile</h3>
+      <button class="btn ghost icon-btn" data-close-member aria-label="Close">✕</button>
+    </div>
+    <div id="memberProfileBody" class="member-profile-body"></div>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
-<script src="games.js?v=20261217-2135"></script>
-<script src="app.js?v=20261217-2135"></script>
+<script src="games.js?v=20261217-2138"></script>
+<script src="app.js?v=20261217-2138"></script>
 </body>
 </html>

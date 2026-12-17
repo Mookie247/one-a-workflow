@@ -15,8 +15,29 @@ create table if not exists public.profiles (
   display_name text not null,
   role text not null check (role in ('owner','hr','account','content','graphic')),
   active boolean not null default true,
+  -- My Profile details (self-editable; role/active stay Owner-managed)
+  title text not null default '',
+  phone text not null default '',
+  department text not null default '',
+  bio text not null default '',
+  birthday date,
+  socials jsonb not null default '{}'::jsonb,
+  status text not null default 'available'
+    check (status in ('available','busy','meeting','leave')),
+  status_msg text not null default '',
+  avatar_url text not null default '', -- small resized data URL (no storage bucket yet)
   created_at timestamptz not null default now()
 );
+-- for databases created before the profile-detail columns existed:
+alter table public.profiles add column if not exists title text not null default '';
+alter table public.profiles add column if not exists phone text not null default '';
+alter table public.profiles add column if not exists department text not null default '';
+alter table public.profiles add column if not exists bio text not null default '';
+alter table public.profiles add column if not exists birthday date;
+alter table public.profiles add column if not exists socials jsonb not null default '{}'::jsonb;
+alter table public.profiles add column if not exists status text not null default 'available';
+alter table public.profiles add column if not exists status_msg text not null default '';
+alter table public.profiles add column if not exists avatar_url text not null default '';
 
 create table if not exists public.tasks (
   id uuid primary key default gen_random_uuid(),
@@ -300,6 +321,9 @@ begin
   if (new.role is distinct from old.role or new.active is distinct from old.active)
      and not public.is_owner() then
     raise exception 'Only Owner can change roles';
+  end if;
+  if new.email is distinct from old.email and not public.is_owner() then
+    raise exception 'Email is managed by Owner/Auth';
   end if;
   return new;
 end $$;

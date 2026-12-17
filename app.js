@@ -74,8 +74,10 @@ function showView(view){
   if(view==="games"&&!$("gameArea").innerHTML)
     window.Games.renderChess($("gameArea"),saveScore);
   if(view==="attendance")refreshLocation();
+  if(view==="chat")markChatNotificationsRead(currentChannel);
 }
 window.onLangChange=()=>{ applyI18n(); if(DEMO)renderDemoAccounts();
+  renderNotifications(); renderNotifPerm(); fillStatusOptions();
   $("pageTitle").textContent=t(VIEW_TITLES[currentView]||"nav_dashboard");
   if(me){renderAll(); fillPriorityOptions();
     if(!$("taskModal").classList.contains("hidden"))renderTaskModalMeta();}
@@ -96,7 +98,8 @@ let sb=null, me=null;
 let profiles=[],tasks=[],comments=[],attendance=[],activity=[],channels=[],messages=[],scores=[];
 let openComposer=null, composerDraft="", dragTaskId=null, suppressCardClick=false;
 let currentChannel=null, editingTask=null;
-let officeSettings=null;          // {latitude, longitude, radius_m} — set by Owner/HR, never hardcoded
+let officeSettings=null;
+let notifications=[];          // {latitude, longitude, radius_m} — set by Owner/HR, never hardcoded
 let myPos=null, geoError="", geoBusy=false, officeFormDirty=false;
 
 /* ---- geofence helpers ----
@@ -152,6 +155,8 @@ function demoSeed(){
        status:"review",priority:"urgent",assignee_id:"demo-account",created_by:"demo-owner",
        deadline:new Date(t+day).toISOString(),attachment_url:"",revision_count:0,created_at:nowISO()}],
     comments:[],attendance:[],scores:[],
+    notifications:[{id:uid(),type:"welcome",title_key:"notif_welcome_title",
+      body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}],
     office_settings:null, // demo: Owner/HR role sets it from the Check In/Out tab
     channels:[["general","team"],["content","team"],["graphic","team"],["account","team"]]
       .map(([name,kind])=>({id:"ch-"+name,name,kind,client_name:""})),
@@ -164,12 +169,268 @@ function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
   if(d&&d.profiles){if(!("office_settings" in d))d.office_settings=null;
     d.profiles.forEach(p=>{const a=DEMO_ACCOUNTS.find(x=>x.profileId===p.id);
       if(a)p.email=a.email;});
+    if(!Array.isArray(d.notifications))d.notifications=
+      [{id:uid(),type:"welcome",title_key:"notif_welcome_title",
+        body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}];
     if(!d.profiles.some(p=>p.id===DEMO_ADMIN.profileId))
       d.profiles.unshift({id:DEMO_ADMIN.profileId,email:DEMO_ADMIN.email,
         display_name:DEMO_ADMIN.display_name,role:DEMO_ADMIN.role,active:true});
     return d;}}
   catch(e){} const s=demoSeed();demoSave(s);return s;}
 function demoSave(d){localStorage.setItem(DEMO_KEY,JSON.stringify(d));}
+
+
+/* ---------------- NOTIFICATIONS ----------------
+   Demo: persisted in the demo localStorage store, generated on local actions.
+   Real mode: generated from realtime events by OTHER users (never on initial
+   load), persisted with read state in localStorage. Future Web Push will
+   reuse the same payload shape {title, body, url}. */
+const NOTIF_KEY="onea_workflow_notifications_v1";
+const NOTIF_ICONS={
+  welcome:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  chat:'<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/>',
+  meeting:'<rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 7-3.5v11L15 14"/>',
+  task:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="5" height="13" rx="1.5"/>',
+  attendance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'};
+function notifIcon(type){
+  const paths=NOTIF_ICONS[type]||NOTIF_ICONS.welcome;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;}
+function loadNotifications(){
+  if(DEMO){notifications=demoDB().notifications||[];}
+  else{try{notifications=JSON.parse(localStorage.getItem(NOTIF_KEY))||[];}
+       catch(e){notifications=[];}}
+  if(!Array.isArray(notifications))notifications=[];
+  renderNotifications();
+}
+function saveNotifications(){
+  notifications=notifications.slice(0,100);
+  if(DEMO){const d=demoDB();d.notifications=notifications;demoSave(d);}
+  else{try{localStorage.setItem(NOTIF_KEY,JSON.stringify(notifications));}catch(e){}}
+}
+function notifTitle(n){return n.title_key?t(n.title_key,n.title_vars||{}):(n.title||"ONE.A Workflow");}
+function notifBody(n){return n.body_key?t(n.body_key,n.body_vars||{}):(n.body||"");}
+function relTime(iso){
+  const sec=Math.max(0,(Date.now()-new Date(iso).getTime())/1000);
+  if(sec<60)return t("time_just_now");
+  if(sec<3600)return t("time_min_ago",{n:Math.floor(sec/60)});
+  if(sec<86400)return t("time_hour_ago",{n:Math.floor(sec/3600)});
+  return t("time_day_ago",{n:Math.floor(sec/86400)});}
+function unreadCount(){return notifications.filter(n=>!n.read).length;}
+function addNotification(n,opts={}){
+  if(n.source_id&&notifications.some(x=>x.source_id===n.source_id))return null;
+  const row={id:uid(),read:false,created_at:nowISO(),view:"dashboard",...n};
+  notifications.unshift(row);saveNotifications();renderNotifications();
+  if(opts.system!==false)showSystemNotification(row);
+  return row;
+}
+function renderNotifications(){
+  const badge=$("notifBadge"),chatBadge=$("chatNavBadge"),list=$("notifList");
+  if(!badge||!list)return;
+  const unread=unreadCount();
+  badge.textContent=unread>99?"99+":String(unread);
+  badge.classList.toggle("hidden",unread===0);
+  const chatUnread=notifications.filter(n=>!n.read&&(n.type==="chat"||n.type==="meeting")).length;
+  if(chatBadge){chatBadge.textContent=chatUnread>99?"99+":String(chatUnread);
+    chatBadge.classList.toggle("hidden",chatUnread===0);}
+  list.innerHTML=notifications.length?notifications.map(n=>`
+    <button type="button" class="notif-item ${n.read?"":"unread"}" data-notif="${n.id}">
+      <span class="notif-icon notif-${esc(n.type||"welcome")}">${notifIcon(n.type)}</span>
+      <span class="notif-text"><strong>${esc(notifTitle(n))}</strong>
+      ${notifBody(n)?`<span class="notif-body">${esc(notifBody(n))}</span>`:""}
+      <small>${esc(relTime(n.created_at))}</small></span>
+      ${n.read?"":'<span class="notif-dot" aria-hidden="true"></span>'}
+    </button>`).join("")
+    :`<p class="muted notif-empty">${esc(t("notif_none"))}</p>`;
+  list.querySelectorAll("[data-notif]").forEach(b=>b.onclick=()=>openNotification(b.dataset.notif));
+}
+async function openNotification(id){
+  const n=notifications.find(x=>x.id===id);if(!n)return;
+  n.read=true;saveNotifications();renderNotifications();
+  $("notifPanel").classList.add("hidden");
+  $("notifBtn").setAttribute("aria-expanded","false");
+  if(n.type==="chat"||n.type==="meeting"){
+    if(n.channel_id)currentChannel=n.channel_id;
+    showView("chat");await loadAll();return;}
+  showView(n.view||"dashboard");
+  if(n.view==="tasks"&&n.task_id){
+    const task=tasks.find(x=>x.id===n.task_id);if(task)openTask(task);}
+}
+function markAllNotificationsRead(){
+  notifications.forEach(n=>n.read=true);saveNotifications();renderNotifications();}
+function markChatNotificationsRead(channelId){
+  let changed=false;
+  notifications.forEach(n=>{
+    if(!n.read&&(n.type==="chat"||n.type==="meeting")
+       &&(!channelId||n.channel_id===channelId)){n.read=true;changed=true;}});
+  if(changed){saveNotifications();renderNotifications();}
+}
+/* Browser (system) notifications */
+function notifPermission(){
+  return ("Notification" in window)?Notification.permission:"unsupported";}
+function renderNotifPerm(){
+  const btn=$("notifEnableBtn"),state=$("notifPermState"),hint=$("notifIosHint");
+  if(!btn||!state)return;
+  const perm=notifPermission();
+  state.textContent=t("notif_perm_"+perm);
+  btn.classList.toggle("hidden",perm!=="default");
+  if(hint)hint.classList.toggle("hidden",perm!=="unsupported");
+}
+async function enableBrowserNotifications(){
+  if(!("Notification" in window)){renderNotifPerm();return;}
+  try{await Notification.requestPermission();}catch(e){}
+  renderNotifPerm();
+}
+function showSystemNotification(n){
+  if(notifPermission()!=="granted")return;
+  const title=notifTitle(n),body=notifBody(n);
+  const opts={body,icon:"icon-192.png",badge:"icon-192.png",tag:n.id,
+    data:{url:"./",notif_id:n.id}};
+  const fallback=()=>{try{
+      const sys=new Notification(title,opts);
+      sys.onclick=()=>{window.focus();openNotification(n.id);sys.close();};
+    }catch(e){}};
+  if("serviceWorker" in navigator&&navigator.serviceWorker.ready){
+    navigator.serviceWorker.ready
+      .then(reg=>reg.showNotification(title,opts)).catch(fallback);
+  }else fallback();
+}
+function registerServiceWorker(){
+  if(!("serviceWorker" in navigator))return;
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+  navigator.serviceWorker.addEventListener("message",e=>{
+    if(e.data&&e.data.type==="notification-click")showView(currentView);});
+}
+
+/* ---------------- MY PROFILE ---------------- */
+const PROFILE_STATUSES=["available","busy","meeting","leave"];
+let pendingAvatar=null; // data URL chosen in the editor, saved on Save
+function statusOf(p){return PROFILE_STATUSES.includes(p&&p.status)?p.status:"available";}
+function avatarInner(p){
+  if(p&&p.avatar_url)return `<img src="${esc(p.avatar_url)}" alt="">`;
+  return esc(initials(p?p.display_name:"?"));}
+function renderMe(){
+  if(!me)return;
+  $("meName").textContent=me.display_name;
+  $("meRole").textContent=ROLES[me.role]+(DEMO?" · DEMO":"");
+  [$("meAvatar"),$("meAvatarTop")].forEach(el=>{if(el)el.innerHTML=avatarInner(me);});
+  [$("meStatusDot"),$("meStatusDotTop")].forEach(el=>{
+    if(el)el.className="status-dot st-"+statusOf(me);});
+}
+function fillStatusOptions(){
+  const sel=$("pStatus");if(!sel)return;
+  const cur=sel.value||statusOf(me);
+  sel.innerHTML=PROFILE_STATUSES.map(v=>
+    `<option value="${v}">${esc(t("status_"+v))}</option>`).join("");
+  sel.value=PROFILE_STATUSES.includes(cur)?cur:"available";
+  const dot=$("pStatusDot");if(dot)dot.className="status-dot st-"+sel.value;
+}
+function openProfile(){
+  if(!me)return;
+  pendingAvatar=me.avatar_url||"";
+  $("pAvatarPreview").innerHTML=avatarInner(me);
+  $("pName").value=me.display_name||"";$("pTitle").value=me.title||"";
+  $("pEmail").value=me.email||"";$("pEmail").disabled=!DEMO;
+  $("pEmailHint").textContent=DEMO?"":t("email_readonly_hint");
+  $("pPhone").value=me.phone||"";$("pDepartment").value=me.department||"";
+  $("pBio").value=me.bio||"";$("pBirthday").value=me.birthday||"";
+  const soc=me.socials||{};
+  $("pFacebook").value=soc.facebook||"";$("pTiktok").value=soc.tiktok||"";
+  $("pTelegram").value=soc.telegram||"";
+  $("pStatusMsg").value=me.status_msg||"";
+  $("pRoleText").value=ROLES[me.role]||me.role;
+  $("pError").textContent="";
+  fillStatusOptions();$("pStatus").value=statusOf(me);fillStatusOptions();
+  $("profileModal").classList.remove("hidden");
+}
+function closeProfile(){$("profileModal").classList.add("hidden");}
+async function processProfilePhoto(file){
+  if(!file)throw new Error(t("err_photo_type"));
+  if(!/^image\//.test(file.type||""))throw new Error(t("err_photo_type"));
+  if(file.size>5*1024*1024)throw new Error(t("err_photo_size"));
+  const dataUrl=await new Promise((resolve,reject)=>{
+    const r=new FileReader();
+    r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error(t("err_photo_read")));
+    r.readAsDataURL(file);});
+  // Resize/crop to a small square JPEG so localStorage / profiles row stays tiny.
+  try{
+    const img=await Promise.race([
+      new Promise((resolve,reject)=>{
+        const i=new Image();i.onload=()=>resolve(i);
+        i.onerror=()=>reject(new Error(t("err_photo_read")));i.src=dataUrl;}),
+      new Promise((_,reject)=>setTimeout(
+        ()=>reject(new Error(t("err_photo_read"))),2000))]);
+    const size=256,canvas=document.createElement("canvas");
+    canvas.width=size;canvas.height=size;
+    const ctx=canvas.getContext("2d");
+    if(!ctx)throw new Error(t("err_photo_read"));
+    const side=Math.min(img.width,img.height);
+    ctx.drawImage(img,(img.width-side)/2,(img.height-side)/2,side,side,0,0,size,size);
+    return canvas.toDataURL("image/jpeg",0.85);
+  }catch(e){
+    if(e&&e.message===t("err_photo_read")&&String(dataUrl).length<180000)return dataUrl;
+    throw e;
+  }
+}
+async function saveProfile(){
+  const name=$("pName").value.trim(),email=$("pEmail").value.trim(),
+        phone=$("pPhone").value.trim();
+  const fail=msg=>{$("pError").textContent=msg;};
+  if(!name)return fail(t("err_name_required"));
+  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail(t("err_email_format"));
+  if(phone&&!/^[+0-9][0-9\s\-()]{5,}$/.test(phone))return fail(t("err_phone_format"));
+  $("pError").textContent="";
+  const payload={
+    display_name:name,title:$("pTitle").value.trim(),phone,
+    department:$("pDepartment").value.trim(),bio:$("pBio").value.trim(),
+    birthday:$("pBirthday").value||null,
+    socials:{facebook:$("pFacebook").value.trim(),
+             tiktok:$("pTiktok").value.trim(),
+             telegram:$("pTelegram").value.trim()},
+    status:$("pStatus").value,status_msg:$("pStatusMsg").value.trim(),
+    avatar_url:pendingAvatar||""};
+  if(DEMO){
+    const d=demoDB();const row=d.profiles.find(p=>p.id===me.id);
+    if(row){Object.assign(row,payload);if(email)row.email=email;}
+    demoSave(d);Object.assign(me,payload);if(email)me.email=email;
+  }else{
+    // No storage bucket in schema yet: avatar is a small resized data URL.
+    const{error}=await sb.from("profiles").update(payload).eq("id",me.id);
+    if(error)return fail(error.message);
+    Object.assign(me,payload);
+  }
+  closeProfile();renderMe();toast(t("profile_saved"));await loadAll();
+}
+function socialHref(v){
+  v=String(v||"").trim();if(!v)return "";
+  return /^https?:\/\//i.test(v)?v:"https://"+v.replace(/^\/+/,"");}
+function openMemberProfile(id){
+  const p=profiles.find(x=>x.id===id);if(!p)return;
+  if(me&&p.id===me.id){openProfile();return;}
+  const soc=p.socials||{};
+  const rows=[];
+  if(p.title)rows.push([t("f_job_title"),esc(p.title)]);
+  if(p.department)rows.push([t("f_department"),esc(p.department)]);
+  rows.push([t("email"),`<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`]);
+  if(p.phone)rows.push([t("f_phone"),`<a href="tel:${esc(p.phone.replace(/\s/g,""))}">${esc(p.phone)}</a>`]);
+  if(p.birthday)rows.push([t("f_birthday"),esc(fmtDT(p.birthday+"T00:00:00").split(",")[0])]);
+  if(p.status_msg)rows.push([t("f_status"),esc(p.status_msg)]);
+  [["Facebook",soc.facebook],["TikTok",soc.tiktok],["Telegram",soc.telegram]]
+    .forEach(([label,v])=>{if(v)rows.push([label,
+      `<a href="${esc(socialHref(v))}" target="_blank" rel="noopener">${esc(v)}</a>`]);});
+  $("memberProfileBody").innerHTML=`
+    <div class="member-head">
+      <span class="avatar-wrap"><span class="avatar profile-avatar">${avatarInner(p)}</span>
+      <span class="status-dot st-${statusOf(p)}" aria-hidden="true"></span></span>
+      <div><strong class="member-name">${esc(p.display_name)}</strong>
+      <div><span class="role-pill">${esc(ROLES[p.role]||p.role)}</span>
+      <span class="muted small">${esc(t("status_"+statusOf(p)))}</span></div></div>
+    </div>
+    ${p.bio?`<p class="member-bio">${esc(p.bio)}</p>`:""}
+    ${rows.length?`<dl class="member-rows">${rows.map(([k,v])=>
+      `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>`
+      :`<p class="muted">${esc(t("profile_no_details"))}</p>`}`;
+  $("memberModal").classList.remove("hidden");
+}
 
 /* ---------------- DATA LAYER ---------------- */
 async function loadAll(){
@@ -274,16 +535,57 @@ async function afterLogin(user){
     await sb.auth.signOut();return;}
   me=data;await enterApp();
   sb.channel("wf-realtime")
-    .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},()=>loadAll())
-    .on("postgres_changes",{event:"*",schema:"public",table:"tasks"},()=>loadAll())
-    .on("postgres_changes",{event:"INSERT",schema:"public",table:"activity_log"},()=>loadAll())
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},async payload=>{
+      const m=payload.new;
+      if(m&&me&&m.sender_id!==me.id
+         &&!(currentView==="chat"&&currentChannel===m.channel_id)){
+        const ch=channels.find(c=>c.id===m.channel_id);
+        const isMeeting=String(m.body||"").includes("meet.jit.si/");
+        addNotification({type:isMeeting?"meeting":"chat",
+          title_key:isMeeting?"notif_meeting_title":"notif_chat_title",
+          title_vars:{channel:ch?ch.name:"general"},
+          body:nameOf(m.sender_id)+": "+m.body,
+          view:"chat",channel_id:m.channel_id,source_id:"msg-"+m.id});
+      }
+      await loadAll();})
+    .on("postgres_changes",{event:"*",schema:"public",table:"tasks"},async payload=>{
+      const row=payload.new,oldRow=payload.old;
+      if(row&&me&&payload.eventType==="INSERT"&&row.created_by!==me.id){
+        addNotification(row.assignee_id===me.id
+          ?{type:"task",title_key:"notif_task_assigned",
+            title_vars:{name:me.display_name},body:row.title,
+            view:"tasks",task_id:row.id,source_id:"task-new-"+row.id}
+          :{type:"task",title_key:"notif_task_created",body:row.title,
+            view:"tasks",task_id:row.id,source_id:"task-new-"+row.id});
+      }else if(row&&me&&payload.eventType==="UPDATE"){
+        const cached=tasks.find(x=>x.id===row.id);
+        const prevStatus=(oldRow&&oldRow.status)||(cached&&cached.status);
+        const prevAssignee=(oldRow&&"assignee_id" in oldRow)?oldRow.assignee_id:(cached&&cached.assignee_id);
+        if(prevStatus&&row.status!==prevStatus)
+          addNotification({type:"task",title_key:"notif_task_status",
+            title_vars:{status:statusLabel(row.status)},body:row.title,
+            view:"tasks",task_id:row.id,
+            source_id:"task-status-"+row.id+"-"+row.status+"-"+(row.updated_at||"")});
+        else if(row.assignee_id===me.id&&prevAssignee!==me.id)
+          addNotification({type:"task",title_key:"notif_task_assigned",
+            title_vars:{name:me.display_name},body:row.title,
+            view:"tasks",task_id:row.id,
+            source_id:"task-assign-"+row.id+"-"+(row.updated_at||"")});
+      }
+      await loadAll();})
+    .on("postgres_changes",{event:"INSERT",schema:"public",table:"activity_log"},async payload=>{
+      const a=payload.new;
+      if(a&&me&&a.actor_id!==me.id&&(a.action==="check_in"||a.action==="check_out"))
+        addNotification({type:"attendance",
+          title_key:a.action==="check_in"?"notif_check_in":"notif_check_out",
+          title_vars:{name:nameOf(a.actor_id)},body:a.detail||"",
+          view:"attendance",source_id:"act-"+a.id});
+      await loadAll();})
     .subscribe();
 }
 async function enterApp(){
   $("loginView").classList.add("hidden");$("appView").classList.remove("hidden");
-  $("meName").textContent=me.display_name;
-  $("meAvatar").textContent=(me.display_name||"1").trim().charAt(0).toUpperCase();
-  $("meRole").textContent=ROLES[me.role]+(DEMO?" · DEMO":"");
+  renderMe();loadNotifications();renderNotifPerm();
   $("navTeam").style.display=["owner","hr"].includes(me.role)?"":"none";
   $("officeSettingsPanel").classList.toggle("hidden",!["owner","hr"].includes(me.role));
   $("newTaskBtn").style.display=["owner","account"].includes(me.role)?"":"none";
@@ -292,7 +594,8 @@ async function enterApp(){
 }
 
 /* ---------------- RENDER ---------------- */
-function renderAll(){if(!me)return;renderDashboard();renderBoard();renderAttendance();
+function renderAll(){if(!me)return;renderMe();renderNotifications();
+  renderDashboard();renderBoard();renderAttendance();
   renderActivity();renderChat();renderTeam();renderScores();}
 function renderDashboard(){
   const today=yangonDate();
@@ -323,8 +626,8 @@ function initials(name){return String(name||"?").trim().split(/\s+/).slice(0,2)
   .map(w=>w.charAt(0).toUpperCase()).join("")||"?";}
 function avatarHtml(id,cls=""){const p=profiles.find(x=>x.id===id);
   if(!p)return `<span class="mini-avatar unassigned ${cls}" title="${esc(t("unassigned"))}">?</span>`;
-  return `<span class="mini-avatar ${cls}" style="background:${hashColour(p.display_name)}"
-    title="${esc(p.display_name)} (${esc(ROLES[p.role]||"")})">${esc(initials(p.display_name))}</span>`;}
+  return `<span class="avatar-wrap mini-wrap"><span class="mini-avatar ${cls}" style="background:${hashColour(p.display_name)}"
+    title="${esc(p.display_name)} (${esc(ROLES[p.role]||"")})">${avatarInner(p)}</span><span class="status-dot st-${statusOf(p)}" aria-hidden="true"></span></span>`;}
 function dueBadge(task){
   if(!task.deadline)return "";
   const due=new Date(task.deadline),today=yangonDate();
@@ -483,7 +786,17 @@ function bindBoard(){
    so demo localStorage, Supabase update and activity logging stay in one place. */
 async function updateTaskFields(task,payload,detail){
   if(DEMO){const d=demoDB();const row=d.tasks.find(x=>x.id===task.id);
-    if(!row)return false;Object.assign(row,payload);demoSave(d);
+    if(!row)return false;
+    const oldStatus=row.status,oldAssignee=row.assignee_id;
+    Object.assign(row,payload);demoSave(d);
+    if(payload.status&&payload.status!==oldStatus)
+      addNotification({type:"task",title_key:"notif_task_status",
+        title_vars:{status:statusLabel(payload.status)},body:row.title,
+        view:"tasks",task_id:row.id});
+    else if(payload.assignee_id!==undefined&&payload.assignee_id!==oldAssignee&&payload.assignee_id)
+      addNotification({type:"task",title_key:"notif_task_assigned",
+        title_vars:{name:nameOf(payload.assignee_id)},body:row.title,
+        view:"tasks",task_id:row.id});
     if(detail)await logActivity("task_updated",detail,
       payload.client_name??task.client_name,"task",task.id);
   }else{
@@ -503,6 +816,12 @@ async function createTask(payload){
     const row={id:uid(),...payload,sort_order:sortOrder,created_by:me.id,
       revision_count:0,created_at:nowISO()};
     d.tasks.push(row);demoSave(d);
+    addNotification(payload.assignee_id&&payload.assignee_id!==me.id
+      ?{type:"task",title_key:"notif_task_assigned",
+        title_vars:{name:nameOf(payload.assignee_id)},body:payload.title,
+        view:"tasks",task_id:row.id}
+      :{type:"task",title_key:"notif_task_created",body:payload.title,
+        view:"tasks",task_id:row.id});
     await logActivity("task_created","Task အသစ်: "+payload.title,
       payload.client_name,"task",row.id);
     return row;
@@ -665,6 +984,9 @@ async function checkInOut(kind){
         check_out_outside:!insideOffice()});
     }
     demoSave(d);
+    addNotification({type:"attendance",
+      title_key:kind==="in"?"notif_check_in":"notif_check_out",
+      title_vars:{name:me.display_name},view:"attendance"});
     await logActivity(kind==="in"?"check_in":"check_out",
       kind==="in"?("Check-in ဝင်ပြီ"+(isLate?" (Late)":"")+` · ရုံးကနေ ${fmtDist(dist)} (DEMO)`)
                  :("Check-out ထွက်ပြီ"+(insideOffice()?"":" (ရုံးအပြင်)")));
@@ -711,17 +1033,24 @@ function renderChat(){
   $("channelList").innerHTML=channels.map(c=>
     `<button data-ch="${c.id}" class="${c.id===currentChannel?"active":""}">${esc(c.name)}${c.kind==="client"?" ·":""}</button>`).join("");
   $("channelList").querySelectorAll("[data-ch]").forEach(b=>b.onclick=async()=>{
-    currentChannel=b.dataset.ch;await loadAll();});
+    currentChannel=b.dataset.ch;markChatNotificationsRead(currentChannel);
+    await loadAll();});
   const ch=channels.find(c=>c.id===currentChannel);
   $("chatTitle").textContent=ch?"#"+ch.name:"—";
   $("messages").innerHTML=messages.map(m=>
-    `<div class="msg ${m.sender_id===me.id?"mine":""}"><small>${esc(nameOf(m.sender_id))} · ${fmtDT(m.created_at)}</small>${esc(m.body)}</div>`).join("");
+    `<div class="msg ${m.sender_id===me.id?"mine":""}"><small>${avatarHtml(m.sender_id)} ${esc(nameOf(m.sender_id))} · ${fmtDT(m.created_at)}</small>${esc(m.body)}</div>`).join("");
   $("messages").scrollTop=$("messages").scrollHeight;
 }
 async function postMessage(channelId,body){
   if(!channelId||!body)return false;
   if(DEMO){const d=demoDB();d.messages.push({id:uid(),channel_id:channelId,
-    sender_id:me.id,body,created_at:nowISO()});demoSave(d);}
+    sender_id:me.id,body,created_at:nowISO()});demoSave(d);
+    const ch=channels.find(c=>c.id===channelId);
+    const isMeeting=body.includes("meet.jit.si/");
+    addNotification({type:isMeeting?"meeting":"chat",
+      title_key:isMeeting?"notif_meeting_title":"notif_chat_title",
+      title_vars:{channel:ch?ch.name:"general"},body,
+      view:"chat",channel_id:channelId});}
   else{const{error}=await sb.from("messages")
     .insert({channel_id:channelId,sender_id:me.id,body});
     if(error){toast(t("send_failed",{msg:error.message}));return false;}}
@@ -757,12 +1086,15 @@ async function startMeeting(kind,useGeneral){
 }
 function renderTeam(){
   $("teamList").innerHTML=`<table><tr><th>${t("th_name")}</th><th>${t("email")}</th><th>${t("th_role")}</th><th>${t("th_active")}</th></tr>${
-    profiles.map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.email)}</td>
+    profiles.map(p=>`<tr class="team-row" data-profile-id="${p.id}" title="${esc(t("view_profile"))}"><td><span class="team-person">${avatarHtml(p.id)}<span><strong>${esc(p.display_name)}</strong>${p.title?`<small class="muted team-title">${esc(p.title)}</small>`:""}<small class="muted team-title">${esc(t("status_"+statusOf(p)))}${p.status_msg?" · "+esc(p.status_msg):""}</small></span></span></td><td>${esc(p.email)}</td>
     <td>${me.role==="owner"
       ?`<select data-role-for="${p.id}">${Object.entries(ROLES).map(([v,l])=>
         `<option value="${v}" ${p.role===v?"selected":""}>${l}</option>`).join("")}</select>`
       :ROLES[p.role]}</td>
     <td>${p.active?"●":"○"}</td></tr>`).join("")}</table>`;
+  $("teamList").querySelectorAll("[data-profile-id]").forEach(row=>
+    row.onclick=e=>{if(e.target.closest("select"))return;
+      openMemberProfile(row.dataset.profileId);});
   $("teamList").querySelectorAll("[data-role-for]").forEach(sel=>sel.onchange=async()=>{
     if(DEMO){const d=demoDB();d.profiles.find(p=>p.id===sel.dataset.roleFor).role=sel.value;demoSave(d);}
     else{const{error}=await sb.from("profiles").update({role:sel.value}).eq("id",sel.dataset.roleFor);
@@ -853,6 +1185,36 @@ function bindUI(){
     parseFloat($("officeLat").value),parseFloat($("officeLng").value),$("officeRadius").value);
   ["actPerson","actClient","actDate"].forEach(id=>$(id).oninput=renderActivity);
   $("actClear").onclick=()=>{$("actPerson").value="";$("actClient").value="";$("actDate").value="";renderActivity();};
+  $("notifBtn").onclick=e=>{e.stopPropagation();
+    const panel=$("notifPanel"),open=panel.classList.contains("hidden");
+    panel.classList.toggle("hidden",!open);
+    $("notifBtn").setAttribute("aria-expanded",String(open));
+    if(open){renderNotifications();renderNotifPerm();}};
+  $("notifPanel").addEventListener("click",e=>e.stopPropagation());
+  document.addEventListener("click",()=>{
+    $("notifPanel").classList.add("hidden");
+    $("notifBtn").setAttribute("aria-expanded","false");});
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){$("notifPanel").classList.add("hidden");
+      closeProfile();$("memberModal").classList.add("hidden");}});
+  $("notifMarkAll").onclick=markAllNotificationsRead;
+  $("notifEnableBtn").onclick=enableBrowserNotifications;
+  $("sideProfileBtn").onclick=openProfile;
+  $("topProfileBtn").onclick=openProfile;
+  document.querySelectorAll("[data-close-profile]").forEach(b=>b.onclick=closeProfile);
+  document.querySelectorAll("[data-close-member]").forEach(b=>b.onclick=()=>
+    $("memberModal").classList.add("hidden"));
+  $("saveProfileBtn").onclick=saveProfile;
+  $("pStatus").onchange=fillStatusOptions;
+  $("pRemovePhoto").onclick=()=>{pendingAvatar="";
+    $("pAvatarPreview").innerHTML=esc(initials($("pName").value||me.display_name));};
+  $("pPhotoInput").addEventListener("change",async e=>{
+    const file=e.target.files&&e.target.files[0];e.target.value="";
+    if(!file)return;
+    try{pendingAvatar=await processProfilePhoto(file);
+      $("pAvatarPreview").innerHTML=`<img src="${esc(pendingAvatar)}" alt="">`;
+      $("pError").textContent="";}
+    catch(err){$("pError").textContent=err.message||t("err_photo_read");}});
   $("sendMsgBtn").onclick=sendMessage;
   $("videoCallBtn").onclick=()=>startMeeting("video",false);
   $("voiceCallBtn").onclick=()=>startMeeting("voice",false);
@@ -876,6 +1238,7 @@ function bindUI(){
   });
 }
 document.addEventListener("DOMContentLoaded",async()=>{
+  try{registerServiceWorker();}catch(e){console.error(e);}
   try{applyI18n();}catch(e){console.error(e);}
   try{fillPriorityOptions();}catch(e){console.error(e);}
   try{await init();}
