@@ -161,9 +161,25 @@ create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
   channel_id uuid not null references public.channels(id) on delete cascade,
   sender_id uuid not null references public.profiles(id) on delete cascade,
-  body text not null check (char_length(body) between 1 and 4000),
-  created_at timestamptz not null default now()
+  body text not null default '' check (char_length(body) <= 4000),
+  kind text not null default 'text' check (kind in ('text','image','sticker','meme')),
+  image_urls jsonb not null default '[]'::jsonb,
+  image_url text,
+  sticker_id text,
+  created_at timestamptz not null default now(),
+  check (char_length(body) >= 1 or image_urls <> '[]'::jsonb or sticker_id is not null)
 );
+-- chat photos / stickers / memes on existing databases
+alter table public.messages add column if not exists kind text not null default 'text';
+alter table public.messages add column if not exists image_urls jsonb not null default '[]'::jsonb;
+alter table public.messages add column if not exists image_url text;
+alter table public.messages add column if not exists sticker_id text;
+alter table public.messages alter column body set default '';
+alter table public.messages drop constraint if exists messages_body_check;
+alter table public.messages add constraint messages_body_check
+  check (char_length(body) <= 4000
+         and (char_length(body) >= 1 or image_urls <> '[]'::jsonb
+              or sticker_id is not null));
 
 create table if not exists public.game_scores (
   id uuid primary key default gen_random_uuid(),
@@ -473,6 +489,22 @@ drop policy if exists messages_delete on public.messages;
 create policy messages_delete on public.messages for delete to authenticated
   using (sender_id = auth.uid() or public.is_owner());
 
+-- chat image uploads (photos + meme maker). Private bucket: the app
+-- uploads to chat-images/<channel_id>/<uuid>.jpg and stores a long-lived
+-- signed URL in messages.image_urls. Authenticated team only.
+insert into storage.buckets (id, name, public)
+values ('chat-images', 'chat-images', false)
+on conflict (id) do nothing;
+drop policy if exists chat_images_select on storage.objects;
+create policy chat_images_select on storage.objects for select to authenticated
+  using (bucket_id = 'chat-images');
+drop policy if exists chat_images_insert on storage.objects;
+create policy chat_images_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'chat-images');
+drop policy if exists chat_images_delete on storage.objects;
+create policy chat_images_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'chat-images' and (owner = auth.uid() or public.is_owner()));
+
 -- game scores
 drop policy if exists scores_select on public.game_scores;
 create policy scores_select on public.game_scores for select to authenticated using (true);
@@ -522,3 +554,30 @@ create policy daily_reports_insert on public.daily_reports for insert to authent
 drop policy if exists daily_reports_update on public.daily_reports;
 create policy daily_reports_update on public.daily_reports for update to authenticated
   using (public.is_hr_or_owner()) with check (public.is_hr_or_owner());
+
+-- ---------- birthday wishes ----------
+-- One wish per person per birthday person per day (editable via upsert).
+create table if not exists public.birthday_wishes (
+  id uuid primary key default gen_random_uuid(),
+  birthday_user_id uuid not null references public.profiles(id) on delete cascade,
+  from_user_id uuid not null references public.profiles(id) on delete cascade,
+  message text not null check (char_length(message) between 1 and 500),
+  wish_date date not null default current_date,
+  created_at timestamptz not null default now(),
+  unique (from_user_id, birthday_user_id, wish_date)
+);
+alter table public.birthday_wishes enable row level security;
+drop policy if exists birthday_wishes_select on public.birthday_wishes;
+create policy birthday_wishes_select on public.birthday_wishes for select to authenticated using (true);
+drop policy if exists birthday_wishes_insert on public.birthday_wishes;
+create policy birthday_wishes_insert on public.birthday_wishes for insert to authenticated
+  with check (from_user_id = auth.uid());
+drop policy if exists birthday_wishes_update on public.birthday_wishes;
+create policy birthday_wishes_update on public.birthday_wishes for update to authenticated
+  using (from_user_id = auth.uid()) with check (from_user_id = auth.uid());
+drop policy if exists birthday_wishes_delete on public.birthday_wishes;
+create policy birthday_wishes_delete on public.birthday_wishes for delete to authenticated
+  using (from_user_id = auth.uid() or public.is_owner());
+do $$ begin
+  alter publication supabase_realtime add table public.birthday_wishes;
+exception when duplicate_object then null; end $$;

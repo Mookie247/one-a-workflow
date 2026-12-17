@@ -162,6 +162,9 @@ let sb=null, me=null;
 let profiles=[],tasks=[],comments=[],attendance=[],activity=[],channels=[],messages=[],scores=[];
 let openComposer=null, composerDraft="", dragTaskId=null, suppressCardClick=false;
 let currentChannel=null, editingTask=null;
+let pendingChatImages=[], channelPreviews={}, demoMemoryMessages=[];
+let lightboxUrls=[], lightboxIndex=0, chatSending=false;
+let memeTemplate="sunset", memeBgImage=null;
 let officeSettings=null;
 let notifications=[];          // {latitude, longitude, radius_m} — set by Owner/HR, never hardcoded
 let myPos=null, geoError="", geoBusy=false, officeFormDirty=false;
@@ -205,7 +208,9 @@ function demoSeed(){
   const P=[{id:DEMO_ADMIN.profileId,email:DEMO_ADMIN.email,
       display_name:DEMO_ADMIN.display_name,role:DEMO_ADMIN.role,active:true,is_head:true},
     ...Object.keys(ROLES).map(r=>({id:"demo-"+r,email:r+"@onea.demo",
-      display_name:ROLES[r]+" (demo)",role:r,active:true}))];
+      display_name:ROLES[r]+" (demo)",role:r,active:true,
+      birthday:({owner:"1995-03-14",hr:"1998-07-02",account:"1997-11-20",
+        content:"1999-01-25",graphic:"2000-09-09"})[r]||null}))];
   const t=Date.now(),day=864e5;
   return {profiles:P,
     tasks:[
@@ -218,7 +223,7 @@ function demoSeed(){
       {id:uid(),title:"Demo: Monthly report deck",client_name:"Demo Client A",visual_caption:"",content_directions:"Monthly results summary (demo)",
        status:"review",priority:"urgent",assignee_id:"demo-account",created_by:"demo-owner",
        deadline:new Date(t+day).toISOString(),attachment_url:"",revision_count:0,final_result:null,final_history:[],created_at:nowISO()}],
-    comments:[],attendance:[],scores:[],daily_reports:[],
+    comments:[],attendance:[],scores:[],daily_reports:[],birthday_wishes:[],
     notifications:[{id:uid(),type:"welcome",title_key:"notif_welcome_title",
       body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}],
     office_settings:null, // demo: Owner/HR role sets it from the Check In/Out tab
@@ -235,6 +240,11 @@ function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
       if(a)p.email=a.email;
       if(p.is_head==null)p.is_head=p.role==="owner";});
     if(!Array.isArray(d.daily_reports))d.daily_reports=[];
+    if(!Array.isArray(d.birthday_wishes))d.birthday_wishes=[];
+    d.profiles.forEach(p=>{if(p.birthday==null)
+      p.birthday=({"demo-owner":"1995-03-14","demo-hr":"1998-07-02",
+        "demo-account":"1997-11-20","demo-content":"1999-01-25",
+        "demo-graphic":"2000-09-09"})[p.id]||null;});
     (d.tasks||[]).forEach(x=>{
       if(x.visual_caption==null)x.visual_caption="";
       if(x.content_directions==null)x.content_directions=x.brief||x.description||"";
@@ -253,7 +263,8 @@ function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
         display_name:DEMO_ADMIN.display_name,role:DEMO_ADMIN.role,active:true});
     return d;}}
   catch(e){} const s=demoSeed();demoSave(s);return s;}
-function demoSave(d){localStorage.setItem(DEMO_KEY,JSON.stringify(d));}
+function demoSave(d){try{localStorage.setItem(DEMO_KEY,JSON.stringify(d));return true;}
+  catch(e){return false;}}
 
 
 /* ---------------- NOTIFICATIONS ----------------
@@ -270,7 +281,9 @@ const NOTIF_ICONS={
   attendance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   report:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/>',
   final:'<path d="m21 8-9-5-9 5v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
-  final_received:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/>'};
+  final_received:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/>',
+  birthday:'<path d="M4 21h16M5 21v-6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6"/><path d="M12 9V6"/><circle cx="12" cy="4" r="1.4"/>',
+  birthday_wish:'<path d="M4 21h16M5 21v-6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6"/><path d="M12 9V6"/><circle cx="12" cy="4" r="1.4"/>'};
 function notifIcon(type){
   const paths=NOTIF_ICONS[type]||NOTIF_ICONS.welcome;
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;}
@@ -331,6 +344,7 @@ async function openNotification(id){
   $("notifPanel").classList.add("hidden");
   $("notifBtn").setAttribute("aria-expanded","false");
   if(n.type==="report"){openDailyReport(n.report_slot);return;}
+  if(n.type==="birthday"||n.type==="birthday_wish"){showView("dashboard");await loadAll();return;}
   if(n.type==="final"||n.type==="final_received"){
     showView("dashboard");await loadAll();
     const panel=$("finalInboxPanel");
@@ -503,7 +517,7 @@ function openMemberProfile(id){
   if(p.department)rows.push([t("f_department"),esc(p.department)]);
   rows.push([t("email"),`<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`]);
   if(p.phone)rows.push([t("f_phone"),`<a href="tel:${esc(p.phone.replace(/\s/g,""))}">${esc(p.phone)}</a>`]);
-  if(p.birthday)rows.push([t("f_birthday"),esc(fmtDT(p.birthday+"T00:00:00").split(",")[0])]);
+  if(p.birthday)rows.push([t("f_birthday"),esc(fmtDT(p.birthday+"T00:00:00").split(",")[0])+(isBirthdayToday(p)?` <span class="label-chip birthday-chip">${CAKE_SVG} ${esc(t("birthday_badge"))}</span>`:"")]);
   if(p.status_msg)rows.push([t("f_status"),esc(p.status_msg)]);
   [["Facebook",soc.facebook],["TikTok",soc.tiktok],["Telegram",soc.telegram]]
     .forEach(([label,v])=>{if(v)rows.push([label,
@@ -528,8 +542,13 @@ async function loadAll(){
   if(DEMO){const d=demoDB();
     profiles=d.profiles;tasks=d.tasks;comments=d.comments||[];attendance=d.attendance;activity=d.activity;
     channels=d.channels;scores=d.scores;officeSettings=d.office_settings||null;
+    birthdayWishes=d.birthday_wishes||[];
     if(!currentChannel&&channels.length)currentChannel=channels[0].id;
-    messages=d.messages.filter(m=>m.channel_id===currentChannel);
+    const allMsgs=[...(d.messages||[]),
+      ...demoMemoryMessages.filter(m=>!(d.messages||[]).some(x=>x.id===m.id))];
+    channelPreviews=computeChannelPreviews(allMsgs);
+    messages=allMsgs.filter(m=>m.channel_id===currentChannel)
+      .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
   }else{
     const q=async(p)=>{const{data,error}=await p;if(error)throw error;return data||[];};
     [profiles,tasks,comments,attendance,activity,channels,scores]=await Promise.all([
@@ -544,6 +563,11 @@ async function loadAll(){
     if(!currentChannel&&channels.length)currentChannel=channels[0].id;
     messages=currentChannel?await q(sb.from("messages").select("*")
       .eq("channel_id",currentChannel).order("created_at").limit(200)):[];
+    const recent=await q(sb.from("messages").select("*")
+      .order("created_at",{ascending:false}).limit(300));
+    channelPreviews=computeChannelPreviews(recent);
+    birthdayWishes=await q(sb.from("birthday_wishes").select("*")
+      .order("created_at",{ascending:false}).limit(200));
     const {data:office}=await sb.from("office_settings").select("*").eq("id",1).maybeSingle();
     officeSettings=office||null;
   }
@@ -635,7 +659,7 @@ async function afterLogin(user){
         addNotification({type:isMeeting?"meeting":"chat",
           title_key:isMeeting?"notif_meeting_title":"notif_chat_title",
           title_vars:{channel:ch?ch.name:"general"},
-          body:nameOf(m.sender_id)+": "+m.body,
+          body:chatNotifBody(m,nameOf(m.sender_id)),
           view:"chat",channel_id:m.channel_id,source_id:"msg-"+m.id});
       }
       await loadAll();})
@@ -687,6 +711,15 @@ async function afterLogin(user){
           title_vars:{name:nameOf(a.actor_id)},body:a.detail||"",
           view:"attendance",source_id:"act-"+a.id});
       await loadAll();})
+    .on("postgres_changes",{event:"*",schema:"public",table:"birthday_wishes"},async payload=>{
+      const w=payload.new;
+      if(w&&me&&w.birthday_user_id===me.id&&w.from_user_id!==me.id)
+        addNotification({type:"birthday_wish",
+          title_key:"notif_birthday_wish_title",
+          title_vars:{name:nameOf(w.from_user_id)},body:w.message||"",
+          view:"dashboard",recipient_id:me.id,
+          source_id:"wish-"+w.id+"-"+(w.created_at||"")});
+      await loadAll();})
     .subscribe();
 }
 async function enterApp(){
@@ -707,6 +740,184 @@ async function enterApp(){
 function renderAll(){if(!me)return;renderMe();renderNotifications();
   renderDashboard();renderBoard();renderAttendance();
   renderActivity();renderChat();renderTeam();renderScores();}
+/* ---------------- BIRTHDAYS ----------------
+   Profile birthday (My Profile) drives a dashboard banner on the day
+   (Asia/Yangon month/day), team wishes, and an upcoming list. */
+let birthdayWishes=[], birthdayPreview=false;
+const birthdayCelebrated=new Set();
+const CAKE_SVG='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21h16M5 21v-6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6"/><path d="M5 17c1.5 1.2 3 1.2 4.5 0s3-1.2 4.5 0 3 1.2 5 0"/><path d="M12 9V6"/><circle cx="12" cy="4" r="1.4" fill="currentColor"/></svg>';
+function birthdayParts(p){
+  const m=String(p&&p.birthday||"").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m?{month:Number(m[2]),day:Number(m[3])}:null;
+}
+function nextBirthdayDate(p,todayStr){
+  const bp=birthdayParts(p);if(!bp)return null;
+  const [y]=todayStr.split("-").map(Number);
+  const make=year=>{
+    const leap=(year%4===0&&year%100!==0)||year%400===0;
+    const day=(bp.month===2&&bp.day===29&&!leap)?28:bp.day;
+    return `${year}-${String(bp.month).padStart(2,"0")}-${String(day).padStart(2,"0")}`;};
+  let next=make(y);
+  if(next<todayStr)next=make(y+1);
+  return next;
+}
+function daysUntilBirthday(p,todayStr){
+  const next=nextBirthdayDate(p,todayStr);if(!next)return null;
+  return Math.round((Date.parse(next+"T00:00:00Z")
+    -Date.parse(todayStr+"T00:00:00Z"))/864e5);
+}
+function isBirthdayToday(p,todayStr){
+  return daysUntilBirthday(p,todayStr||yangonDate())===0;
+}
+function wishesFor(personId,dateStr){
+  return birthdayWishes.filter(w=>w.birthday_user_id===personId
+    &&w.wish_date===dateStr)
+    .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+}
+function birthdayBannerHtml(person,todayStr,isPreview){
+  const mine=person.id===me.id;
+  const wishes=wishesFor(person.id,todayStr);
+  const own=wishes.find(w=>w.from_user_id===me.id);
+  const balloons='<span class="balloon b1" aria-hidden="true"></span>'
+    +'<span class="balloon b2" aria-hidden="true"></span>'
+    +'<span class="balloon b3" aria-hidden="true"></span>'
+    +'<span class="balloon b4" aria-hidden="true"></span>';
+  return `<div class="birthday-card" data-birthday-person="${person.id}">
+    ${balloons}
+    ${isPreview?`<p class="birthday-preview-label">${esc(t("birthday_preview_label"))}</p>`:""}
+    <div class="birthday-head">
+      <span class="birthday-avatar">${avatarHtml(person.id)}</span>
+      <div>
+        <h3>${esc(t(mine?"birthday_yours":"birthday_happy",{name:person.display_name}))}</h3>
+        <p>${esc(t(mine?"birthday_yours_sub":"birthday_sub",{name:person.display_name}))}
+          <span class="role-pill">${esc(ROLES[person.role]||"")}</span></p>
+      </div>
+      <span class="birthday-count">${esc(t("birthday_wishes_count",{n:wishes.length}))}</span>
+    </div>
+    ${mine?"":`<div class="birthday-composer">
+      <div class="birthday-chips">
+        ${[1,2,3].map(i=>`<button type="button" class="wish-chip"
+          data-wish-chip="${person.id}" data-wish-text="${esc(t("birthday_chip_"+i))}">${esc(t("birthday_chip_"+i))}</button>`).join("")}
+      </div>
+      <div class="row gap">
+        <input id="wishInput-${person.id}" class="grow"
+          placeholder="${esc(t("birthday_wish_ph"))}" value="${esc(own?own.message:"")}">
+        <button type="button" class="btn primary" data-send-wish="${person.id}">${esc(t(own?"birthday_wish_update":"birthday_wish_send"))}</button>
+        ${own?`<button type="button" class="btn ghost" data-delete-wish="${person.id}">${esc(t("birthday_wish_delete"))}</button>`:""}
+      </div>
+    </div>`}
+    <div class="birthday-wishes">
+      ${wishes.length?wishes.map(w=>`<div class="birthday-wish">
+        ${avatarHtml(w.from_user_id)}
+        <span><b>${esc(nameOf(w.from_user_id))}</b> ${esc(w.message)}
+        <small>${fmtDT(w.created_at)}</small></span></div>`).join("")
+        :`<p class="birthday-no-wishes">${esc(t("birthday_no_wishes"))}</p>`}
+    </div>
+  </div>`;
+}
+function renderBirthdays(){
+  const banner=$("birthdayBanner"),upcoming=$("upcomingBirthdays");
+  if(!banner||!me)return;
+  const todayStr=yangonDate();
+  const todays=profiles.filter(p=>p.active!==false&&isBirthdayToday(p,todayStr));
+  let people=todays,isPreview=false;
+  if(birthdayPreview&&DEMO){
+    const person=profiles.find(p=>p.id==="demo-content")
+      ||profiles.find(p=>p.id!==me.id)||me;
+    people=[person];isPreview=true;
+  }
+  banner.classList.toggle("hidden",!people.length);
+  banner.innerHTML=people.map(p=>birthdayBannerHtml(p,todayStr,isPreview)).join("");
+  banner.querySelectorAll("[data-wish-chip]").forEach(b=>b.onclick=()=>{
+    const input=$("wishInput-"+b.dataset.wishChip);
+    if(input){input.value=b.dataset.wishText;input.focus();}});
+  banner.querySelectorAll("[data-send-wish]").forEach(b=>
+    b.onclick=()=>sendBirthdayWish(b.dataset.sendWish));
+  banner.querySelectorAll("[data-delete-wish]").forEach(b=>
+    b.onclick=()=>deleteBirthdayWish(b.dataset.deleteWish));
+  if(!isPreview&&todays.length){
+    todays.forEach(p=>{
+      const key="wf_birthday_notified_"+todayStr+"_"+p.id;
+      if(currentView==="dashboard"&&!localStorage.getItem(key)){
+        try{localStorage.setItem(key,"1");}catch(e){}
+        addNotification({type:"birthday",
+          title_key:p.id===me.id?"notif_birthday_yours_title":"notif_birthday_title",
+          title_vars:{name:p.display_name},body:t("birthday_sub",{name:p.display_name}),
+          view:"dashboard",source_id:"birthday-"+todayStr+"-"+p.id});
+      }
+      if(!birthdayCelebrated.has(todayStr+"-"+p.id)){
+        birthdayCelebrated.add(todayStr+"-"+p.id);celebrate();}
+    });
+  }
+  const previewBtn=$("previewBirthdayBtn");
+  if(previewBtn)previewBtn.classList.toggle("hidden",!DEMO);
+  if(upcoming){
+    const list=profiles.filter(p=>p.active!==false&&birthdayParts(p))
+      .map(p=>({p,days:daysUntilBirthday(p,todayStr),
+        date:nextBirthdayDate(p,todayStr)}))
+      .filter(x=>x.days!=null&&x.days<=30)
+      .sort((a,b)=>a.days-b.days);
+    upcoming.innerHTML=list.length?list.map(({p,days,date})=>{
+      const label=days===0?t("birthday_today_label")
+        :days===1?t("birthday_tomorrow"):t("birthday_in_days",{n:days});
+      const dateLabel=new Intl.DateTimeFormat(
+        window.I18N&&I18N.lang==="my"?"my-MM":"en-GB",
+        {day:"numeric",month:"short",timeZone:"UTC"})
+        .format(new Date(date+"T00:00:00Z"));
+      return `<div class="upcoming-row">${avatarHtml(p.id)}
+        <span class="upcoming-name"><b>${esc(p.display_name)}</b>
+        <small>${esc(ROLES[p.role]||"")}</small></span>
+        <span class="upcoming-date">${esc(dateLabel)}</span>
+        <span class="upcoming-days ${days===0?"today":""}">${esc(label)}</span></div>`;
+    }).join(""):`<p class="muted small">${esc(t("birthday_none_upcoming"))}</p>`;
+  }
+}
+async function sendBirthdayWish(personId){
+  const input=$("wishInput-"+personId);
+  const message=(input?input.value:"").trim();
+  if(!message){toast(t("birthday_wish_required"));return;}
+  const todayStr=yangonDate();
+  const existing=birthdayWishes.find(w=>w.birthday_user_id===personId
+    &&w.from_user_id===me.id&&w.wish_date===todayStr);
+  if(DEMO){
+    const d=demoDB();
+    if(!Array.isArray(d.birthday_wishes))d.birthday_wishes=[];
+    const row=d.birthday_wishes.find(w=>w.birthday_user_id===personId
+      &&w.from_user_id===me.id&&w.wish_date===todayStr);
+    if(row){row.message=message;row.created_at=nowISO();}
+    else d.birthday_wishes.push({id:uid(),birthday_user_id:personId,
+      from_user_id:me.id,message,wish_date:todayStr,created_at:nowISO()});
+    demoSave(d);
+    addNotification({type:"birthday_wish",
+      title_key:"notif_birthday_wish_title",
+      title_vars:{name:me.display_name},body:message,view:"dashboard",
+      recipient_id:personId,
+      source_id:"wish-"+personId+"-"+me.id+"-"+todayStr+"-"+message});
+  }else{
+    const{error}=await sb.from("birthday_wishes").upsert(
+      {birthday_user_id:personId,from_user_id:me.id,message,wish_date:todayStr},
+      {onConflict:"from_user_id,birthday_user_id,wish_date"});
+    if(error){toast(t("save_failed",{msg:error.message}));return;}
+  }
+  toast(t("birthday_wish_sent"));
+  await loadAll();
+}
+async function deleteBirthdayWish(personId){
+  const todayStr=yangonDate();
+  if(DEMO){
+    const d=demoDB();
+    d.birthday_wishes=(d.birthday_wishes||[]).filter(w=>
+      !(w.birthday_user_id===personId&&w.from_user_id===me.id
+        &&w.wish_date===todayStr));
+    demoSave(d);
+  }else{
+    const{error}=await sb.from("birthday_wishes").delete()
+      .eq("birthday_user_id",personId).eq("from_user_id",me.id)
+      .eq("wish_date",todayStr);
+    if(error){toast(t("save_failed",{msg:error.message}));return;}
+  }
+  await loadAll();
+}
 function renderDashboard(){
   const today=yangonDate();
   const mine=tasks.filter(t=>t.assignee_id===me.id&&!["done","posted"].includes(t.status));
@@ -729,7 +940,7 @@ function renderDashboard(){
       ${myAtt.check_out?" · "+t("dash_checked_out",{time:"<b>"+fmtDT(myAtt.check_out)+"</b>"}):" · "+t("dash_working")}`
     :t("dash_not_in");
   $("dashActivity").innerHTML=activity.slice(0,8).map(actHtml).join("")||"<p class='muted'>"+t("no_activity")+"</p>";
-  renderFinalInbox();
+  renderFinalInbox();renderBirthdays();
 }
 function actHtml(a){return `<div class="act"><b>${esc(nameOf(a.actor_id))}</b>
   <span class="role-pill">${esc(ROLES[roleOf(a.actor_id)]||"")}</span> ${esc(a.detail)}
@@ -1195,37 +1406,475 @@ function renderActivity(){
     &&(!date||yangonDate(new Date(a.created_at))===date));
   $("activityList").innerHTML=list.map(actHtml).join("")||"<p class='muted'>"+t("no_activity_filter")+"</p>";
 }
+/* ---- chat images / stickers / memes ---- */
+function messageImages(m){
+  if(Array.isArray(m.image_urls)&&m.image_urls.length)return m.image_urls.filter(Boolean);
+  return m.image_url?[m.image_url]:[];
+}
+function messageKind(m){
+  if(m.kind)return m.kind;
+  if(m.sticker_id)return "sticker";
+  if(messageImages(m).length)return "image";
+  return "text";
+}
+function messagePreview(m){
+  const kind=messageKind(m),caption=String(m.body||"").trim();
+  if(kind==="sticker")return t("chat_sticker");
+  if(kind==="meme")return t("chat_meme")+(caption?" · "+caption:"");
+  if(messageImages(m).length)return t("chat_photo")+(caption?" · "+caption:"");
+  return caption;
+}
+function chatNotifBody(m,senderName){
+  const kind=messageKind(m),caption=String(m.body||"").trim();
+  if(kind==="sticker")return t("chat_sent_sticker",{name:senderName});
+  if(kind==="meme")return caption||t("chat_sent_meme",{name:senderName});
+  const imgs=messageImages(m);
+  if(imgs.length)return caption||(imgs.length>1
+    ?t("chat_sent_photos",{name:senderName,n:imgs.length})
+    :t("chat_sent_photo",{name:senderName}));
+  return senderName+": "+caption;
+}
+function computeChannelPreviews(all){
+  const out={};
+  (all||[]).forEach(m=>{
+    if(!out[m.channel_id]
+       ||String(m.created_at)>String(out[m.channel_id].created_at))
+      out[m.channel_id]=m;});
+  return out;
+}
+/* Original sticker pack — inline SVG art, no external/copyrighted images. */
+const STICKERS=[
+  {id:"laugh",bg:"#ffe066",kw:"laugh haha funny ရယ် ဟား"},
+  {id:"wow",bg:"#a5d8ff",kw:"wow amazing ဝါး အံ့ဩ"},
+  {id:"facepalm",bg:"#ffc9c9",kw:"facepalm oops mistake မှား"},
+  {id:"thumbsup",bg:"#b2f2bb",kw:"thumbs up good ok like ကောင်း"},
+  {id:"clap",bg:"#ffdeeb",kw:"clap bravo congrats လက်ခုပ်"},
+  {id:"fire",bg:"#ffd8a8",kw:"fire hot great မီး"},
+  {id:"coffee",bg:"#e7d3b3",kw:"coffee morning ကော်ဖီ"},
+  {id:"deadline",bg:"#ffa8a8",kw:"deadline panic hurry urgent အမြန်"},
+  {id:"approved",bg:"#c3fae8",kw:"approved stamp yes အတည်ပြု"},
+  {id:"revise",bg:"#ffe3e3",kw:"revise again redo ပြင်"},
+  {id:"qcpass",bg:"#d3f9d8",kw:"qc pass quality စစ်"},
+  {id:"posted",bg:"#d0ebff",kw:"posted live publish တင်"},
+  {id:"meeting",bg:"#e5dbff",kw:"meeting call အစည်းအဝေး"},
+  {id:"sleepy",bg:"#dbe4ff",kw:"sleepy tired sleep အိပ်"},
+  {id:"genius",bg:"#fff3bf",kw:"genius idea smart အကြံ"},
+  {id:"oops",bg:"#f3d9fa",kw:"oops sorry mistake မှား"},
+  {id:"celebrate",bg:"#ffe8cc",kw:"celebrate party win အောင်ပွဲ"},
+  {id:"heart",bg:"#ffc9c9",kw:"heart love like ချစ် ကြိုက်"},
+  {id:"ok",bg:"#c5f6fa",kw:"ok okay fine အိုကေ"},
+  {id:"thinking",bg:"#e7f5ff",kw:"thinking hmm စဉ်းစား"},
+  {id:"shocked",bg:"#fff0f6",kw:"shocked surprise အံ့ဩ လန့်"},
+  {id:"party",bg:"#f8d7ff",kw:"party fun celebrate ပျော်"},
+  {id:"strong",bg:"#d8f5a2",kw:"strong we got this fight အားတင်း"},
+  {id:"money",bg:"#fff3bf",kw:"money payday salary လစာ ပိုက်ဆံ"}];
+function stickerSvg(id){
+  const s=STICKERS.find(x=>x.id===id)||STICKERS[0];
+  const eyes={
+    happy:'<path d="M38 58q6-7 12 0M70 58q6-7 12 0" stroke="#333" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    dots:'<circle cx="44" cy="56" r="4" fill="#333"/><circle cx="76" cy="56" r="4" fill="#333"/>',
+    wide:'<circle cx="44" cy="56" r="8" fill="#fff"/><circle cx="76" cy="56" r="8" fill="#fff"/><circle cx="44" cy="57" r="3.5" fill="#333"/><circle cx="76" cy="57" r="3.5" fill="#333"/>',
+    closed:'<path d="M37 57h14M69 57h14" stroke="#333" stroke-width="4" stroke-linecap="round"/>',
+    hearts:'<path d="M44 62c-7-6-12-2-12 3 0 6 7 9 12 13 5-4 12-7 12-13 0-5-5-9-12-3zM76 62c-7-6-12-2-12 3 0 6 7 9 12 13 5-4 12-7 12-13 0-5-5-9-12-3z" fill="#e03131" transform="translate(0,-14) scale(.92)"/>',
+    side:'<circle cx="48" cy="56" r="4" fill="#333"/><circle cx="80" cy="56" r="4" fill="#333"/>'};
+  const mouths={
+    laugh:'<ellipse cx="60" cy="78" rx="15" ry="11" fill="#7a2e1d"/><path d="M48 82q12 8 24 0" stroke="#ff8787" stroke-width="5" fill="none" stroke-linecap="round"/>',
+    o:'<circle cx="60" cy="80" r="8" fill="#7a2e1d"/>',
+    smile:'<path d="M45 74q15 13 30 0" stroke="#333" stroke-width="4.5" fill="none" stroke-linecap="round"/>',
+    flat:'<path d="M48 80h24" stroke="#333" stroke-width="4.5" stroke-linecap="round"/>',
+    grin:'<rect x="44" y="72" width="32" height="13" rx="6" fill="#fff" stroke="#333" stroke-width="3"/><path d="M52 72v13M60 72v13M68 72v13" stroke="#333" stroke-width="2"/>',
+    wavy:'<path d="M44 80q8-7 16 0t16 0" stroke="#333" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    small:'<circle cx="60" cy="79" r="4.5" fill="#333"/>'};
+  const faceMap={laugh:["happy","laugh"],wow:["wide","o"],facepalm:["closed","flat"],
+    thumbsup:["happy","grin"],clap:["happy","laugh"],fire:["dots","grin"],
+    coffee:["closed","smile"],deadline:["wide","wavy"],approved:["happy","grin"],
+    revise:["side","wavy"],qcpass:["happy","smile"],posted:["happy","laugh"],
+    meeting:["dots","smile"],sleepy:["closed","small"],genius:["side","smile"],
+    oops:["wide","small"],celebrate:["happy","laugh"],heart:["hearts","smile"],
+    ok:["happy","smile"],thinking:["side","flat"],shocked:["wide","o"],
+    party:["happy","laugh"],strong:["dots","grin"],money:["happy","grin"]};
+  const extras={
+    thumbsup:'<g transform="translate(84,66)"><rect x="4" y="14" width="20" height="24" rx="7" fill="#ffd9a0" stroke="#333" stroke-width="3"/><path d="M12 14V4a6 6 0 0 1 12 1v9" fill="#ffd9a0" stroke="#333" stroke-width="3"/></g>',
+    clap:'<circle cx="18" cy="72" r="13" fill="#ffd9a0" stroke="#333" stroke-width="3"/><circle cx="102" cy="72" r="13" fill="#ffd9a0" stroke="#333" stroke-width="3"/><path d="M14 44l-5-9M26 42l-1-11M106 44l5-9M94 42l1-11" stroke="#f08c00" stroke-width="4" stroke-linecap="round"/>',
+    fire:'<path d="M60 2c4 14 18 18 18 34a18 18 0 1 1-36 0c0-10 6-14 9-22 3 5 5 7 9 8-2-7-1-13 0-20z" fill="#f76707"/><path d="M60 22c3 7 9 9 9 16a9 9 0 1 1-18 0c0-6 5-9 9-16z" fill="#ffd43b"/>',
+    coffee:'<g transform="translate(78,74)"><path d="M2 6h30l-4 30H6z" fill="#fff" stroke="#333" stroke-width="3"/><path d="M32 12h6a7 7 0 0 1 0 14h-8" fill="none" stroke="#333" stroke-width="3"/><path d="M12-4q4-6 0-11M23-4q4-6 0-11" stroke="#868e96" stroke-width="3" fill="none" stroke-linecap="round"/></g>',
+    deadline:'<circle cx="94" cy="30" r="21" fill="#fff" stroke="#e03131" stroke-width="5"/><path d="M94 18v12l9 6" stroke="#e03131" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    approved:'<g transform="rotate(-14 60 96)"><rect x="16" y="84" width="88" height="24" rx="5" fill="none" stroke="#0ca678" stroke-width="4"/><text x="60" y="101" text-anchor="middle" font-size="14" font-weight="900" fill="#0ca678" font-family="Arial">APPROVED</text></g>',
+    revise:'<path d="M96 22a26 26 0 1 1-8 20" fill="none" stroke="#e03131" stroke-width="6" stroke-linecap="round"/><path d="M98 8v16H82" fill="none" stroke="#e03131" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>',
+    qcpass:'<circle cx="94" cy="92" r="19" fill="#2f9e44"/><path d="m84 92 7 7 14-15" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+    posted:'<path d="M14 30 108 8 76 104 60 66z" fill="#4dabf7" stroke="#1971c2" stroke-width="3" stroke-linejoin="round"/><path d="M60 66 108 8" stroke="#1971c2" stroke-width="3"/>',
+    meeting:'<path d="M70 8h38v26H84l-10 10V34h-4z" fill="#fff" stroke="#7048e8" stroke-width="3.5" stroke-linejoin="round"/><circle cx="82" cy="21" r="3" fill="#7048e8"/><circle cx="90" cy="21" r="3" fill="#7048e8"/><circle cx="98" cy="21" r="3" fill="#7048e8"/>',
+    sleepy:'<text x="88" y="34" font-size="26" font-weight="900" fill="#4263eb" font-family="Arial">Z</text><text x="102" y="18" font-size="17" font-weight="900" fill="#748ffc" font-family="Arial">z</text>',
+    genius:'<circle cx="94" cy="26" r="15" fill="#ffe066" stroke="#f08c00" stroke-width="3.5"/><path d="M88 42h12M90 48h8" stroke="#f08c00" stroke-width="4" stroke-linecap="round"/><path d="M94 2v6M72 8l4 5M116 8l-4 5" stroke="#f08c00" stroke-width="3.5" stroke-linecap="round"/>',
+    celebrate:'<g><rect x="12" y="16" width="8" height="14" rx="2" fill="#e64980" transform="rotate(-24 16 23)"/><rect x="98" y="14" width="8" height="14" rx="2" fill="#4dabf7" transform="rotate(24 102 21)"/><circle cx="24" cy="44" r="4" fill="#fab005"/><circle cx="100" cy="50" r="4" fill="#51cf66"/><rect x="52" y="4" width="8" height="14" rx="2" fill="#9775fa" transform="rotate(12 56 11)"/></g>',
+    heart:'<path d="M94 44c-10-11-28-3-28 10 0 12 15 18 28 28 13-10 28-16 28-28 0-13-18-21-28-10z" fill="#fa5252" transform="translate(-14,-16) scale(.9)"/>',
+    ok:'<circle cx="94" cy="84" r="17" fill="none" stroke="#0ca678" stroke-width="6"/><path d="M104 70q10-12 4-22M108 74q13-8 10-20" stroke="#ffd9a0" stroke-width="8" fill="none" stroke-linecap="round"/>',
+    thinking:'<text x="92" y="38" font-size="34" font-weight="900" fill="#1971c2" font-family="Arial">?</text>',
+    shocked:'<path d="M16 30l-8-8M104 30l8-8M60 12V2" stroke="#e64980" stroke-width="5" stroke-linecap="round"/>',
+    party:'<path d="M60 0 82 38H38z" fill="#9775fa"/><path d="M47 22h26M53 11h14" stroke="#ffd43b" stroke-width="5"/><circle cx="60" cy="2" r="6" fill="#ff8787"/>',
+    strong:'<path d="M92 104V70a14 14 0 1 1 20-10" fill="none" stroke="#ffd9a0" stroke-width="17" stroke-linecap="round"/><circle cx="104" cy="52" r="13" fill="#ffd9a0" stroke="#333" stroke-width="3"/>',
+    money:'<circle cx="92" cy="88" r="22" fill="#ffd43b" stroke="#f08c00" stroke-width="4"/><text x="92" y="97" text-anchor="middle" font-size="22" font-weight="900" fill="#e67700" font-family="Arial">$</text>',
+    facepalm:'<ellipse cx="60" cy="58" rx="25" ry="31" fill="#ffd9a0" stroke="#333" stroke-width="3" transform="rotate(-8 60 58)"/><path d="M46 34v34M58 30v40M70 32v38" stroke="#e0a878" stroke-width="3.5" stroke-linecap="round"/>'};
+  const [eye,mouth]=faceMap[id]||faceMap.laugh;
+  return `<svg viewBox="0 0 120 120" role="img" aria-label="${esc(t("sticker_"+s.id))}">
+    <circle cx="60" cy="60" r="56" fill="${s.bg}"/>
+    <circle cx="60" cy="64" r="36" fill="#ffe3b3"/>
+    <circle cx="34" cy="72" r="7" fill="#ffb3b3" opacity=".75"/>
+    <circle cx="86" cy="72" r="7" fill="#ffb3b3" opacity=".75"/>
+    ${eyes[eye]}${mouths[mouth]}${extras[id]||""}</svg>`;
+}
+function renderStickerGrid(){
+  const grid=$("stickerGrid");if(!grid)return;
+  const q=($("memeSearch").value||"").trim().toLowerCase();
+  const list=STICKERS.filter(s=>!q
+    ||s.id.includes(q)||s.kw.toLowerCase().includes(q)
+    ||t("sticker_"+s.id).toLowerCase().includes(q));
+  grid.innerHTML=list.length?list.map(s=>
+    `<button type="button" class="sticker-cell" data-sticker="${s.id}" title="${esc(t("sticker_"+s.id))}">
+      <span class="sticker-art">${stickerSvg(s.id)}</span>
+      <span class="sticker-label">${esc(t("sticker_"+s.id))}</span></button>`).join("")
+    :`<p class="muted meme-empty">${esc(t("meme_no_results"))}</p>`;
+  grid.querySelectorAll("[data-sticker]").forEach(b=>
+    b.onclick=()=>sendSticker(b.dataset.sticker));
+}
+async function sendSticker(stickerId){
+  if(!currentChannel||chatSending)return;
+  chatSending=true;
+  const ok=await postMessage(currentChannel,"",[],{sticker_id:stickerId,kind:"sticker"});
+  chatSending=false;
+  if(ok){$("memePicker").classList.add("hidden");await loadAll();}
+}
+/* Meme Maker — original gradient templates drawn on canvas. */
+const MEME_TEMPLATES=[
+  {id:"sunset",name:"Sunset",from:"#ff922b",to:"#e64980",face:"laugh"},
+  {id:"deadline",name:"Deadline",from:"#e03131",to:"#862e9c",face:"deadline"},
+  {id:"coffee",name:"Coffee",from:"#a9744f",to:"#5c3d2e",face:"coffee"},
+  {id:"celebrate",name:"Celebrate",from:"#7048e8",to:"#1098ad",face:"celebrate"},
+  {id:"meeting",name:"Meeting",from:"#1971c2",to:"#6741d9",face:"meeting"},
+  {id:"approved",name:"Approved",from:"#0ca678",to:"#1971c2",face:"approved"},
+  {id:"party",name:"Party",from:"#e64980",to:"#f08c00",face:"party"},
+  {id:"night",name:"Night Owl",from:"#1b2a6b",to:"#7048e8",face:"sleepy"}];
+function renderMemeTemplates(){
+  const wrap=$("memeTemplates");if(!wrap)return;
+  wrap.innerHTML=MEME_TEMPLATES.map(x=>
+    `<button type="button" class="meme-template ${memeTemplate===x.id?"active":""}"
+      data-meme-template="${x.id}"
+      style="background:linear-gradient(135deg,${x.from},${x.to})">${esc(x.name)}</button>`).join("");
+  wrap.querySelectorAll("[data-meme-template]").forEach(b=>b.onclick=()=>{
+    memeTemplate=b.dataset.memeTemplate;memeBgImage=null;
+    renderMemeTemplates();drawMeme();});
+}
+function drawMemeFace(ctx,cx,cy,r,face){
+  ctx.save();
+  ctx.fillStyle="#ffe3b3";ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.fill();
+  ctx.fillStyle="#333";
+  const ex=r*.38,ey=cy-r*.12;
+  if(face==="sleepy"||face==="coffee"){
+    ctx.strokeStyle="#333";ctx.lineWidth=r*.09;ctx.lineCap="round";
+    [-ex,ex].forEach(dx=>{ctx.beginPath();
+      ctx.moveTo(cx+dx-r*.18,ey);ctx.lineTo(cx+dx+r*.18,ey);ctx.stroke();});
+  }else{
+    [-ex,ex].forEach(dx=>{ctx.beginPath();
+      ctx.arc(cx+dx,ey,face==="deadline"?r*.15:r*.1,0,7);ctx.fill();});
+  }
+  ctx.strokeStyle="#333";ctx.lineWidth=r*.1;ctx.lineCap="round";
+  ctx.beginPath();
+  if(face==="deadline")ctx.arc(cx,cy+r*.62,r*.3,Math.PI*1.15,Math.PI*1.85);
+  else ctx.arc(cx,cy+r*.22,r*.42,Math.PI*.15,Math.PI*.85);
+  ctx.stroke();
+  ctx.fillStyle="rgba(255,140,140,.65)";
+  [-r*.62,r*.62].forEach(dx=>{ctx.beginPath();
+    ctx.arc(cx+dx,cy+r*.28,r*.16,0,7);ctx.fill();});
+  ctx.restore();
+}
+function drawMeme(){
+  const canvas=$("memeCanvas");if(!canvas)return;
+  const ctx=canvas.getContext&&canvas.getContext("2d");
+  if(!ctx)return;
+  const W=canvas.width,H=canvas.height;
+  if(memeBgImage){
+    const scale=Math.max(W/memeBgImage.width,H/memeBgImage.height);
+    const w=memeBgImage.width*scale,h=memeBgImage.height*scale;
+    ctx.drawImage(memeBgImage,(W-w)/2,(H-h)/2,w,h);
+  }else{
+    const tpl=MEME_TEMPLATES.find(x=>x.id===memeTemplate)||MEME_TEMPLATES[0];
+    const grad=ctx.createLinearGradient(0,0,W,H);
+    grad.addColorStop(0,tpl.from);grad.addColorStop(1,tpl.to);
+    ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="rgba(255,255,255,.16)";
+    [[90,110,70],[560,90,46],[540,540,86],[80,560,54],[320,70,30]].forEach(([x,y,r])=>{
+      ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();});
+    if(tpl.id==="celebrate"||tpl.id==="party"){
+      const cols=["#ffe066","#ff8787","#69db7c","#4dabf7","#f8d7ff"];
+      for(let i=0;i<60;i++){ctx.save();
+        ctx.translate((i*97)%W,(i*61)%H);ctx.rotate(i);
+        ctx.fillStyle=cols[i%cols.length];ctx.fillRect(-5,-11,10,22);ctx.restore();}
+    }
+    if(tpl.id==="deadline"){
+      ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(530,118,58,0,7);ctx.fill();
+      ctx.strokeStyle="#e03131";ctx.lineWidth=10;ctx.stroke();
+      ctx.beginPath();ctx.moveTo(530,118);ctx.lineTo(530,78);
+      ctx.moveTo(530,118);ctx.lineTo(562,136);ctx.stroke();
+    }
+    if(tpl.id==="approved"){
+      ctx.save();ctx.translate(W/2,512);ctx.rotate(-.12);
+      ctx.strokeStyle="#fff";ctx.lineWidth=8;ctx.strokeRect(-190,-42,380,84);
+      ctx.fillStyle="#fff";ctx.font="900 54px Arial";ctx.textAlign="center";
+      ctx.fillText("APPROVED",0,19);ctx.restore();
+    }
+    drawMemeFace(ctx,W/2,H/2-10,132,tpl.face);
+  }
+  drawMemeText(ctx,$("memeTopText").value.trim(),true);
+  drawMemeText(ctx,$("memeBottomText").value.trim(),false);
+}
+function drawMemeText(ctx,text,isTop){
+  if(!text)return;
+  const W=640,maxW=W-48;
+  let size=64,lines=[];
+  while(size>20){
+    ctx.font=`900 ${size}px Impact,"Arial Black",Arial,sans-serif`;
+    lines=[];let line="";
+    text.toUpperCase().split(/\s+/).forEach(word=>{
+      const trial=line?line+" "+word:word;
+      if(ctx.measureText(trial).width>maxW&&line){lines.push(line);line=word;}
+      else line=trial;});
+    if(line)lines.push(line);
+    if(lines.length<=3&&lines.every(l=>ctx.measureText(l).width<=maxW))break;
+    size-=4;
+  }
+  ctx.font=`900 ${size}px Impact,"Arial Black",Arial,sans-serif`;
+  ctx.textAlign="center";ctx.lineJoin="round";
+  ctx.strokeStyle="#000";ctx.lineWidth=Math.max(5,size/7);ctx.fillStyle="#fff";
+  const lh=size*1.08;
+  lines.slice(0,3).forEach((line,i)=>{
+    const y=isTop?26+size+i*lh:640-26-(lines.length-1-i)*lh;
+    ctx.strokeText(line,W/2,y);ctx.fillText(line,W/2,y);});
+}
+async function sendMeme(){
+  if(!currentChannel||chatSending)return;
+  drawMeme();
+  const canvas=$("memeCanvas");
+  let dataUrl="";
+  try{dataUrl=canvas.toDataURL("image/jpeg",0.85);}
+  catch(e){toast(t("err_image_read"));return;}
+  if(!dataUrl||dataUrl.length<100){toast(t("err_image_read"));return;}
+  chatSending=true;$("memeSendBtn").disabled=true;
+  const ok=await sendChatImages($("memeCaption").value.trim(),
+    [{dataUrl,name:"meme.jpg",type:"image/jpeg"}],"meme");
+  chatSending=false;$("memeSendBtn").disabled=false;
+  if(ok){$("memeCaption").value="";
+    $("memePicker").classList.add("hidden");await loadAll();}
+}
+function openMemePicker(tab){
+  $("memePicker").classList.remove("hidden");
+  switchMemeTab(tab||"stickers");
+  renderStickerGrid();renderMemeTemplates();drawMeme();
+}
+function switchMemeTab(tab){
+  const maker=tab==="maker";
+  $("memeTabStickers").classList.toggle("active",!maker);
+  $("memeTabMaker").classList.toggle("active",maker);
+  $("memeStickersPane").classList.toggle("hidden",maker);
+  $("memeMakerPane").classList.toggle("hidden",!maker);
+  if(maker)drawMeme();
+}
+/* Image attach: picker, drag & drop, paste. Max 4, 10 MB each,
+   downscaled to 1280px JPEG (small PNGs kept as-is for transparency). */
+async function processChatImage(file){
+  if(!file||!/^image\//.test(file.type||""))
+    throw new Error(t("err_image_type"));
+  if(file.size>10*1024*1024)throw new Error(t("err_image_size"));
+  const dataUrl=await new Promise((resolve,reject)=>{
+    const r=new FileReader();
+    r.onload=()=>resolve(r.result);
+    r.onerror=()=>reject(new Error(t("err_image_read")));
+    r.readAsDataURL(file);});
+  if(file.type==="image/png"&&file.size<150*1024)
+    return {id:uid(),dataUrl,name:file.name||"photo.png",type:"image/png"};
+  try{
+    const img=await Promise.race([
+      new Promise((resolve,reject)=>{
+        const i=new Image();i.onload=()=>resolve(i);
+        i.onerror=()=>reject(new Error(t("err_image_read")));i.src=dataUrl;}),
+      new Promise((_,reject)=>setTimeout(
+        ()=>reject(new Error(t("err_image_read"))),5000))]);
+    const scale=Math.min(1,1280/Math.max(img.width,img.height));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.width*scale));
+    canvas.height=Math.max(1,Math.round(img.height*scale));
+    const ctx=canvas.getContext("2d");
+    if(!ctx)throw new Error(t("err_image_read"));
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    return {id:uid(),dataUrl:canvas.toDataURL("image/jpeg",0.82),
+      name:(file.name||"photo").replace(/\.[^.]+$/,"")+".jpg",type:"image/jpeg"};
+  }catch(e){
+    if(String(dataUrl).length<700000)
+      return {id:uid(),dataUrl,name:file.name||"photo.jpg",type:file.type};
+    throw e;
+  }
+}
+async function addChatImageFiles(files){
+  const list=[...(files||[])];if(!list.length)return;
+  const room=4-pendingChatImages.length;
+  if(room<=0){toast(t("err_image_count"));return;}
+  if(list.length>room)toast(t("err_image_count"));
+  for(const file of list.slice(0,room)){
+    try{pendingChatImages.push(await processChatImage(file));}
+    catch(e){toast(e.message||t("err_image_read"));}
+  }
+  renderChatImagePreview();
+  $("msgInput").focus();
+}
+function renderChatImagePreview(){
+  const wrap=$("chatImagePreview");if(!wrap)return;
+  wrap.classList.toggle("hidden",!pendingChatImages.length);
+  wrap.innerHTML=pendingChatImages.map(img=>
+    `<span class="chat-thumb"><img src="${esc(img.dataUrl)}" alt="">
+      <button type="button" data-remove-img="${img.id}"
+        aria-label="${esc(t("remove_image"))}" title="${esc(t("remove_image"))}">✕</button>
+    </span>`).join("");
+  wrap.querySelectorAll("[data-remove-img]").forEach(b=>b.onclick=()=>{
+    pendingChatImages=pendingChatImages.filter(x=>x.id!==b.dataset.removeImg);
+    renderChatImagePreview();});
+}
+function dataUrlToBlob(dataUrl){
+  const [head,b64]=String(dataUrl).split(",");
+  const type=(head.match(/data:([^;]+)/)||[])[1]||"image/jpeg";
+  const bin=atob(b64||""),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new Blob([bytes],{type});
+}
+async function uploadChatImages(channelId,images){
+  const urls=[];
+  for(const img of images){
+    const ext=img.type==="image/png"?"png":"jpg";
+    const path=channelId+"/"+uid()+"."+ext;
+    const{error}=await sb.storage.from("chat-images")
+      .upload(path,dataUrlToBlob(img.dataUrl),
+        {contentType:img.type||"image/jpeg",upsert:false});
+    if(error)throw error;
+    const{data,error:signError}=await sb.storage.from("chat-images")
+      .createSignedUrl(path,60*60*24*3650);
+    if(signError||!data||!data.signedUrl)throw signError||new Error("sign failed");
+    urls.push(data.signedUrl);
+  }
+  return urls;
+}
+async function sendChatImages(caption,images,kind){
+  let urls;
+  if(DEMO)urls=images.map(x=>x.dataUrl);
+  else{
+    try{urls=await uploadChatImages(currentChannel,images);}
+    catch(e){toast(t("err_image_upload",{msg:e.message||e}));return false;}
+  }
+  return postMessage(currentChannel,caption,urls,{kind:kind||"image"});
+}
+/* Lightbox */
+function openImageLightbox(urls,index,caption){
+  lightboxUrls=urls||[];lightboxIndex=index||0;
+  $("lightboxCaption").textContent=caption||"";
+  renderLightbox();
+  $("imageLightbox").classList.remove("hidden");
+}
+function renderLightbox(){
+  const url=lightboxUrls[lightboxIndex]||"";
+  $("lightboxImg").src=url;
+  $("lightboxOpen").href=url;
+  $("lightboxCounter").textContent=lightboxUrls.length>1
+    ?t("image_counter",{n:lightboxIndex+1,total:lightboxUrls.length}):"";
+  $("lightboxPrev").classList.toggle("hidden",lightboxUrls.length<2);
+  $("lightboxNext").classList.toggle("hidden",lightboxUrls.length<2);
+  $("lightboxClose").setAttribute("aria-label",t("close_image"));
+  $("lightboxPrev").setAttribute("aria-label",t("prev_image"));
+  $("lightboxNext").setAttribute("aria-label",t("next_image"));
+}
+function closeImageLightbox(){$("imageLightbox").classList.add("hidden");}
+function stepLightbox(dir){
+  if(lightboxUrls.length<2)return;
+  lightboxIndex=(lightboxIndex+dir+lightboxUrls.length)%lightboxUrls.length;
+  renderLightbox();
+}
 function renderChat(){
-  $("channelList").innerHTML=channels.map(c=>
-    `<button data-ch="${c.id}" class="${c.id===currentChannel?"active":""}">${esc(c.name)}${c.kind==="client"?" ·":""}</button>`).join("");
+  $("channelList").innerHTML=channels.map(c=>{
+    const p=channelPreviews[c.id];
+    return `<button data-ch="${c.id}" class="${c.id===currentChannel?"active":""}">
+      <span class="channel-name">${esc(c.name)}${c.kind==="client"?" ·":""}</span>
+      ${p?`<small class="channel-preview">${esc(messagePreview(p))}</small>`:""}
+    </button>`;}).join("");
   $("channelList").querySelectorAll("[data-ch]").forEach(b=>b.onclick=async()=>{
     currentChannel=b.dataset.ch;markChatNotificationsRead(currentChannel);
     await loadAll();});
   const ch=channels.find(c=>c.id===currentChannel);
   $("chatTitle").textContent=ch?"#"+ch.name:"—";
-  $("messages").innerHTML=messages.map(m=>
-    `<div class="msg ${m.sender_id===me.id?"mine":""}"><small>${avatarHtml(m.sender_id)} ${esc(nameOf(m.sender_id))} · ${fmtDT(m.created_at)}</small>${esc(m.body)}</div>`).join("");
+  const attach=$("attachImageBtn"),memeBtn=$("memeBtn");
+  if(attach){attach.setAttribute("aria-label",t("attach_photo"));
+    attach.title=t("attach_photo");}
+  if(memeBtn){memeBtn.setAttribute("aria-label",t("meme_btn"));
+    memeBtn.title=t("meme_btn");}
+  $("messages").innerHTML=messages.map(m=>{
+    const head=`<small>${avatarHtml(m.sender_id)} ${esc(nameOf(m.sender_id))} · ${fmtDT(m.created_at)}</small>`;
+    if(m.sticker_id&&STICKERS.some(s=>s.id===m.sticker_id))
+      return `<div class="msg sticker-msg ${m.sender_id===me.id?"mine":""}">${head}
+        <span class="sticker-art sticker-pop">${stickerSvg(m.sticker_id)}</span>
+        <span class="sticker-caption">${esc(t("sticker_"+m.sticker_id))}</span></div>`;
+    const imgs=messageImages(m);
+    const grid=imgs.length?`<span class="msg-images count-${Math.min(imgs.length,4)}">${
+      imgs.map((url,i)=>`<button type="button" class="msg-image"
+        data-msg-img="${m.id}" data-img-idx="${i}">
+        <img src="${esc(url)}" alt="${esc(t("chat_photo"))}" loading="lazy"></button>`).join("")
+      }</span>`:"";
+    const caption=m.body?`<span class="msg-caption">${esc(m.body)}</span>`:"";
+    return `<div class="msg ${imgs.length?"has-images":""} ${m.sender_id===me.id?"mine":""}">${head}${grid}${caption}</div>`;
+  }).join("");
+  $("messages").querySelectorAll("[data-msg-img]").forEach(b=>b.onclick=()=>{
+    const m=messages.find(x=>x.id===b.dataset.msgImg);if(!m)return;
+    openImageLightbox(messageImages(m),Number(b.dataset.imgIdx)||0,m.body||"");});
   $("messages").scrollTop=$("messages").scrollHeight;
+  renderChatImagePreview();
+  if(!$("memePicker").classList.contains("hidden"))renderStickerGrid();
 }
-async function postMessage(channelId,body){
-  if(!channelId||!body)return false;
-  if(DEMO){const d=demoDB();d.messages.push({id:uid(),channel_id:channelId,
-    sender_id:me.id,body,created_at:nowISO()});demoSave(d);
+async function postMessage(channelId,body,imageUrls,opts={}){
+  body=String(body||"").trim();
+  const imgs=Array.isArray(imageUrls)?imageUrls.filter(Boolean):[];
+  if(!channelId||(!body&&!imgs.length&&!opts.sticker_id))return false;
+  const kind=opts.kind||(opts.sticker_id?"sticker":imgs.length?"image":"text");
+  if(DEMO){
+    const row={id:uid(),channel_id:channelId,sender_id:me.id,body,kind,
+      image_urls:imgs,image_url:imgs[0]||null,
+      sticker_id:opts.sticker_id||null,created_at:nowISO()};
+    const d=demoDB();d.messages.push(row);
+    if(!demoSave(d)){
+      /* Storage full (big photos): keep the message in memory for
+         this session instead of losing it, and tell the user. */
+      demoMemoryMessages.push(row);
+      toast(t("err_image_storage"));
+    }
     const ch=channels.find(c=>c.id===channelId);
     const isMeeting=body.includes("meet.jit.si/");
     addNotification({type:isMeeting?"meeting":"chat",
       title_key:isMeeting?"notif_meeting_title":"notif_chat_title",
-      title_vars:{channel:ch?ch.name:"general"},body,
+      title_vars:{channel:ch?ch.name:"general"},
+      body:isMeeting?body:chatNotifBody(row,me.display_name),
       view:"chat",channel_id:channelId});}
   else{const{error}=await sb.from("messages")
-    .insert({channel_id:channelId,sender_id:me.id,body});
+    .insert({channel_id:channelId,sender_id:me.id,body,kind,
+      image_urls:imgs,image_url:imgs[0]||null,
+      sticker_id:opts.sticker_id||null});
     if(error){toast(t("send_failed",{msg:error.message}));return false;}}
   return true;
 }
 async function sendMessage(){
-  const body=$("msgInput").value.trim();if(!body||!currentChannel)return;
-  $("msgInput").value="";
-  if(await postMessage(currentChannel,body))await loadAll();
+  const body=$("msgInput").value.trim();
+  if((!body&&!pendingChatImages.length)||!currentChannel||chatSending)return;
+  chatSending=true;$("sendMsgBtn").disabled=true;
+  let ok=false;
+  if(pendingChatImages.length)
+    ok=await sendChatImages(body,[...pendingChatImages],"image");
+  else ok=await postMessage(currentChannel,body);
+  chatSending=false;$("sendMsgBtn").disabled=false;
+  if(ok){$("msgInput").value="";pendingChatImages=[];
+    renderChatImagePreview();await loadAll();}
 }
 /* Jitsi meeting rooms (free, 0 budget): generate an unguessable room,
    post the join link into the channel, open the meeting in a new tab.
@@ -1252,7 +1901,7 @@ async function startMeeting(kind,useGeneral){
 }
 function renderTeam(){
   $("teamList").innerHTML=`<table><tr><th>${t("th_name")}</th><th>${t("email")}</th><th>${t("th_role")}</th><th>${t("head_toggle")}</th><th>${t("th_active")}</th></tr>${
-    profiles.map(p=>`<tr class="team-row" data-profile-id="${p.id}" title="${esc(t("view_profile"))}"><td><span class="team-person">${avatarHtml(p.id)}<span><strong>${esc(p.display_name)}</strong>${isHead(p)?` <span class="label-chip head-chip">${esc(t("head_label"))}</span>`:""}${p.title?`<small class="muted team-title">${esc(p.title)}</small>`:""}<small class="muted team-title">${esc(t("status_"+statusOf(p)))}${p.status_msg?" · "+esc(p.status_msg):""}</small></span></span></td><td>${esc(p.email)}</td>
+    profiles.map(p=>`<tr class="team-row" data-profile-id="${p.id}" title="${esc(t("view_profile"))}"><td><span class="team-person">${avatarHtml(p.id)}<span><strong>${esc(p.display_name)}</strong>${isHead(p)?` <span class="label-chip head-chip">${esc(t("head_label"))}</span>`:""}${isBirthdayToday(p)?` <span class="label-chip birthday-chip" title="${esc(t("birthday_badge"))}">${CAKE_SVG} ${esc(t("birthday_badge"))}</span>`:""}${p.title?`<small class="muted team-title">${esc(p.title)}</small>`:""}<small class="muted team-title">${esc(t("status_"+statusOf(p)))}${p.status_msg?" · "+esc(p.status_msg):""}</small></span></span></td><td>${esc(p.email)}</td>
     <td>${me.role==="owner"
       ?`<select data-role-for="${p.id}">${Object.entries(ROLES).map(([v,l])=>
         `<option value="${v}" ${p.role===v?"selected":""}>${l}</option>`).join("")}</select>`
@@ -2011,8 +2660,14 @@ function bindUI(){
     $("notifPanel").classList.add("hidden");
     $("notifBtn").setAttribute("aria-expanded","false");});
   document.addEventListener("keydown",e=>{
+    if(!$("imageLightbox").classList.contains("hidden")){
+      if(e.key==="Escape")closeImageLightbox();
+      if(e.key==="ArrowLeft")stepLightbox(-1);
+      if(e.key==="ArrowRight")stepLightbox(1);
+      return;}
     if(e.key==="Escape"){$("notifPanel").classList.add("hidden");closeDailyReport();
-      closeMoreSheet();closeProfile();$("memberModal").classList.add("hidden");}});
+      closeMoreSheet();closeProfile();$("memberModal").classList.add("hidden");
+      $("memePicker").classList.add("hidden");}});
   $("notifMarkAll").onclick=markAllNotificationsRead;
   $("notifEnableBtn").onclick=enableBrowserNotifications;
   $("sideProfileBtn").onclick=openProfile;
@@ -2031,11 +2686,66 @@ function bindUI(){
       $("pAvatarPreview").innerHTML=`<img src="${esc(pendingAvatar)}" alt="">`;
       $("pError").textContent="";}
     catch(err){$("pError").textContent=err.message||t("err_photo_read");}});
+  $("previewBirthdayBtn").onclick=()=>{birthdayPreview=!birthdayPreview;
+    renderBirthdays();
+    if(birthdayPreview)$("birthdayBanner").scrollIntoView?.({behavior:"smooth",block:"start"});};
   $("sendMsgBtn").onclick=sendMessage;
   $("videoCallBtn").onclick=()=>startMeeting("video",false);
   $("voiceCallBtn").onclick=()=>startMeeting("voice",false);
   $("startMeetingBtn").onclick=()=>startMeeting("video",true);
   $("msgInput").onkeydown=e=>{if(e.key==="Enter")sendMessage();};
+  /* chat photos: attach button, drag & drop, paste */
+  $("attachImageBtn").onclick=()=>$("chatImageInput").click();
+  $("chatImageInput").addEventListener("change",async e=>{
+    const files=[...(e.target.files||[])];e.target.value="";
+    await addChatImageFiles(files);});
+  const chatMain=document.querySelector(".chat-main");
+  if(chatMain){
+    ["dragenter","dragover"].forEach(ev=>chatMain.addEventListener(ev,e=>{
+      e.preventDefault();chatMain.classList.add("drag-over");}));
+    ["dragleave","drop"].forEach(ev=>chatMain.addEventListener(ev,e=>{
+      e.preventDefault();
+      if(ev==="drop"||e.target===chatMain)chatMain.classList.remove("drag-over");}));
+    chatMain.addEventListener("drop",async e=>{
+      const files=e.dataTransfer&&e.dataTransfer.files;
+      if(files&&files.length)await addChatImageFiles(files);});
+  }
+  document.addEventListener("paste",async e=>{
+    if(currentView!=="chat")return;
+    const items=[...((e.clipboardData&&e.clipboardData.items)||[])];
+    const files=items.filter(i=>i.type&&i.type.startsWith("image/"))
+      .map(i=>i.getAsFile()).filter(Boolean);
+    if(files.length){e.preventDefault();await addChatImageFiles(files);}});
+  /* memes & stickers */
+  $("memeBtn").onclick=()=>{
+    if($("memePicker").classList.contains("hidden"))openMemePicker("stickers");
+    else $("memePicker").classList.add("hidden");};
+  $("memePickerClose").onclick=()=>$("memePicker").classList.add("hidden");
+  $("memeTabStickers").onclick=()=>switchMemeTab("stickers");
+  $("memeTabMaker").onclick=()=>switchMemeTab("maker");
+  $("memeSearch").addEventListener("input",renderStickerGrid);
+  ["memeTopText","memeBottomText"].forEach(id=>
+    $(id).addEventListener("input",drawMeme));
+  $("memeBgInput").addEventListener("change",e=>{
+    const file=e.target.files&&e.target.files[0];e.target.value="";
+    if(!file)return;
+    if(!/^image\//.test(file.type||"")){toast(t("err_image_type"));return;}
+    if(file.size>10*1024*1024){toast(t("err_image_size"));return;}
+    const r=new FileReader();
+    r.onload=()=>{const img=new Image();
+      img.onload=()=>{memeBgImage=img;memeTemplate="custom";
+        renderMemeTemplates();drawMeme();};
+      img.onerror=()=>toast(t("err_image_read"));
+      img.src=r.result;};
+    r.onerror=()=>toast(t("err_image_read"));
+    r.readAsDataURL(file);});
+  $("memeSendBtn").onclick=sendMeme;
+  /* lightbox */
+  $("lightboxClose").onclick=closeImageLightbox;
+  $("lightboxPrev").onclick=()=>stepLightbox(-1);
+  $("lightboxNext").onclick=()=>stepLightbox(1);
+  $("imageLightbox").addEventListener("click",e=>{
+    if(e.target===$("imageLightbox"))closeImageLightbox();});
   $("newChannelBtn").onclick=async()=>{
     const name=(prompt(t("channel_prompt"))||"").trim()
       .toLowerCase().replace(/[^a-z0-9-]/g,"-");

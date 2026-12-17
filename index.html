@@ -15,10 +15,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261218-0025">
+<link rel="stylesheet" href="styles.css?v=20261218-0528">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=20261218-0025"></script>
-<script src="i18n.js?v=20261218-0025"></script>
+<script src="config.js?v=20261218-0528"></script>
+<script src="i18n.js?v=20261218-0528"></script>
 </head>
 <body>
 <div id="demoBanner" class="demo-banner hidden" data-i18n="demo_banner">DEMO MODE</div>
@@ -175,6 +175,7 @@
             <span class="hero-one">1</span>
           </div>
         </section>
+        <section id="birthdayBanner" class="birthday-banner hidden"></section>
         <div class="cards" id="dashCards"></div>
         <section class="panel final-inbox-panel" id="finalInboxPanel">
           <div class="final-inbox-head">
@@ -198,6 +199,13 @@
           </div>
           <div class="panel"><h3 data-i18n="dash_recent">Recent activity</h3><div id="dashActivity"></div></div>
         </div>
+        <section class="panel upcoming-birthdays" id="upcomingBirthdaysPanel">
+          <div class="final-inbox-head">
+            <h3 data-i18n="birthday_upcoming">Upcoming birthdays</h3>
+            <button type="button" id="previewBirthdayBtn" class="btn ghost small-btn hidden" data-i18n="birthday_preview_btn">Preview birthday banner (demo)</button>
+          </div>
+          <div id="upcomingBirthdays"></div>
+        </section>
       </div>
 
       <!-- TASKS -->
@@ -290,7 +298,40 @@
             </div>
             <p class="muted small chat-call-note" data-i18n="jitsi_note"></p>
             <div id="messages" class="messages"></div>
+            <div id="chatImagePreview" class="chat-image-preview hidden"></div>
+            <div id="memePicker" class="meme-picker hidden">
+              <div class="meme-picker-head">
+                <strong data-i18n="meme_picker_title">Memes &amp; Stickers</strong>
+                <button type="button" id="memePickerClose" class="btn ghost icon-btn" aria-label="Close">✕</button>
+              </div>
+              <div class="meme-tabs" role="tablist">
+                <button type="button" id="memeTabStickers" class="meme-tab active" data-i18n="meme_tab_stickers">Stickers / Memes</button>
+                <button type="button" id="memeTabMaker" class="meme-tab" data-i18n="meme_tab_maker">Meme Maker</button>
+              </div>
+              <div id="memeStickersPane">
+                <input id="memeSearch" data-i18n-ph="meme_search_ph" placeholder="Search stickers…">
+                <div id="stickerGrid" class="sticker-grid"></div>
+              </div>
+              <div id="memeMakerPane" class="hidden">
+                <div class="meme-maker-layout">
+                  <canvas id="memeCanvas" width="640" height="640" class="meme-canvas"></canvas>
+                  <div class="meme-maker-controls">
+                    <span class="muted small" data-i18n="meme_template">Template</span>
+                    <div id="memeTemplates" class="meme-templates"></div>
+                    <label class="btn ghost small-btn" for="memeBgInput" data-i18n="meme_upload_bg">Use my photo</label>
+                    <input id="memeBgInput" type="file" accept="image/*" class="hidden">
+                    <label><span data-i18n="meme_top_text">Top text</span><input id="memeTopText" data-i18n-ph="meme_top_ph" placeholder="TOP TEXT"></label>
+                    <label><span data-i18n="meme_bottom_text">Bottom text</span><input id="memeBottomText" data-i18n-ph="meme_bottom_ph" placeholder="BOTTOM TEXT"></label>
+                    <input id="memeCaption" data-i18n-ph="meme_caption_ph" placeholder="Caption… (optional)">
+                    <button type="button" id="memeSendBtn" class="btn primary" data-i18n="meme_send">Send meme</button>
+                  </div>
+                </div>
+              </div>
+            </div>
             <div class="row gap chat-compose">
+              <button type="button" id="attachImageBtn" class="btn ghost icon-btn attach-btn" aria-label="Attach photo" title="Attach photo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg></button>
+              <button type="button" id="memeBtn" class="btn ghost icon-btn attach-btn" aria-label="Memes and stickers" title="Memes and stickers"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.8 1.4 2 2 3.5 2s2.7-.6 3.5-2"/><circle cx="9" cy="9.5" r=".6" fill="currentColor"/><circle cx="15" cy="9.5" r=".6" fill="currentColor"/></svg></button>
+              <input id="chatImageInput" type="file" accept="image/*" multiple class="hidden">
               <input id="msgInput" data-i18n-ph="msg_ph" placeholder="Message…" class="grow">
               <button id="sendMsgBtn" class="btn primary" data-i18n="send">Send</button>
             </div>
@@ -525,8 +566,23 @@
   </div>
 </div>
 
+<!-- CHAT IMAGE LIGHTBOX -->
+<div id="imageLightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Photo">
+  <button type="button" id="lightboxClose" class="lightbox-btn lightbox-close" aria-label="Close">✕</button>
+  <button type="button" id="lightboxPrev" class="lightbox-btn lightbox-prev" aria-label="Previous photo">‹</button>
+  <figure class="lightbox-figure">
+    <img id="lightboxImg" alt="">
+    <figcaption id="lightboxCaption" class="lightbox-caption"></figcaption>
+    <div class="lightbox-actions">
+      <span id="lightboxCounter" class="lightbox-counter"></span>
+      <a id="lightboxOpen" class="btn primary small-btn" href="#" target="_blank" rel="noopener" data-i18n="open_original">Open original</a>
+    </div>
+  </figure>
+  <button type="button" id="lightboxNext" class="lightbox-btn lightbox-next" aria-label="Next photo">›</button>
+</div>
+
 <div id="toast" class="toast hidden"></div>
-<script src="games.js?v=20261218-0025"></script>
-<script src="app.js?v=20261218-0025"></script>
+<script src="games.js?v=20261218-0528"></script>
+<script src="app.js?v=20261218-0528"></script>
 </body>
 </html>
