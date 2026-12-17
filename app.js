@@ -845,4 +845,13 @@ function bindUI(){
     if(g==="shan")window.Games.renderShan($("gameArea"),saveScore);
   });
 }
-document.addEventListener("DOMContentLoaded",()=>{applyI18n();fillPriorityOptions();init();});
+document.addEventListener("DOMContentLoaded",async()=>{
+  try{applyI18n();}catch(e){console.error(e);}
+  try{fillPriorityOptions();}catch(e){console.error(e);}
+  try{await init();}
+  catch(e){console.error(e);
+    /* Never leave a blank page: fall back to the login view with the error. */
+    $("appView").classList.add("hidden");
+    $("loginView").classList.remove("hidden");
+    const el=$("loginError");if(el)el.textContent=String(e&&e.message||e);}
+});

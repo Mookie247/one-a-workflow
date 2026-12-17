@@ -287,6 +287,7 @@ function setLang(next) {
 }
 window.I18N = { DICT, t, setLang, applyI18n, get lang() { return lang; } };
 window.t = t;
+window.applyI18n = applyI18n;
 document.addEventListener("DOMContentLoaded", () => {
   applyI18n();
   document.querySelectorAll(".lang-toggle [data-lang]").forEach(b => {
