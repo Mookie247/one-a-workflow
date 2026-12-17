@@ -105,14 +105,30 @@
 
       <!-- TASKS -->
       <div class="view hidden" id="view-tasks">
-        <div class="row between wrap"><h2 data-i18n="tasks_title">Tasks</h2>
-          <button id="newTaskBtn" class="btn primary" data-i18n="new_task">+ New task</button></div>
-        <p class="muted small" data-i18n="tasks_flow">Brief → Done</p>
-        <div class="row wrap gap toolbar">
-          <input id="taskSearch" data-i18n-ph="task_search_ph" placeholder="Search">
-          <select id="taskFilterMine"><option value="" data-i18n="filter_all">All</option><option value="mine" data-i18n="filter_mine">My tasks</option></select>
+        <div class="board-shell">
+          <div class="board-header">
+            <div class="board-heading">
+              <h2 data-i18n="board_title">Workflow Board</h2>
+              <p data-i18n="tasks_flow">Brief → Done</p>
+            </div>
+            <div class="board-header-actions">
+              <div id="boardMembers" class="member-stack" aria-label="Members"></div>
+              <button id="newTaskBtn" class="btn board-new" data-i18n="new_task">+ New task</button>
+            </div>
+          </div>
+          <div class="board-filters">
+            <label class="board-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="taskSearch" data-i18n-ph="task_search_ph" placeholder="Search">
+            </label>
+            <select id="boardClientFilter" aria-label="Client"></select>
+            <select id="boardAssigneeFilter" aria-label="Assignee"></select>
+            <select id="boardPriorityFilter" aria-label="Priority"></select>
+            <select id="taskFilterMine"><option value="" data-i18n="filter_all">All</option><option value="mine" data-i18n="filter_mine">My tasks</option></select>
+            <button id="boardClearFilters" class="btn board-clear" data-i18n="clear">Clear</button>
+          </div>
+          <div id="board" class="board"></div>
         </div>
-        <div id="board" class="board"></div>
       </div>
 
       <!-- ATTENDANCE -->
@@ -223,31 +239,55 @@
 
 <!-- TASK MODAL -->
 <div id="taskModal" class="modal hidden">
-  <div class="modal-card">
-    <div class="row between"><h3 id="taskModalTitle">Task</h3><button class="btn ghost icon-btn" data-close aria-label="Close">✕</button></div>
-    <label><span data-i18n="f_title">Title</span><input id="tTitle" data-i18n-ph="f_title_ph"></label>
-    <label><span data-i18n="f_client">Client</span><input id="tClient" data-i18n-ph="f_client_ph"></label>
-    <label><span data-i18n="f_brief">Brief</span><textarea id="tBrief" rows="3"></textarea></label>
-    <div class="row wrap gap">
-      <label class="grow"><span data-i18n="f_status">Status</span><select id="tStatus"></select></label>
-      <label class="grow"><span data-i18n="f_priority">Priority</span><select id="tPriority">
-        <option value="low"></option><option value="normal" selected></option>
-        <option value="high"></option><option value="urgent"></option></select></label>
+  <div class="modal-card card-modal">
+    <div class="card-modal-head">
+      <div>
+        <div id="taskModalMeta" class="card-modal-meta"></div>
+        <h3 id="taskModalTitle">Task</h3>
+      </div>
+      <button class="btn ghost icon-btn" data-close aria-label="Close">✕</button>
     </div>
-    <div class="row wrap gap">
-      <label class="grow"><span data-i18n="f_assignee">Assignee</span><select id="tAssignee"></select></label>
-      <label class="grow"><span data-i18n="f_deadline">Deadline</span><input id="tDeadline" type="datetime-local"></label>
+    <div class="card-modal-layout">
+      <div class="card-modal-main">
+        <label><span data-i18n="f_title">Title</span><input id="tTitle" data-i18n-ph="f_title_ph"></label>
+        <label><span data-i18n="f_client">Client</span><input id="tClient" data-i18n-ph="f_client_ph"></label>
+        <label><span data-i18n="f_brief">Brief</span><textarea id="tBrief" rows="5"></textarea></label>
+        <label><span data-i18n="f_link">Link</span><input id="tLink" placeholder="https://drive.google.com/…"></label>
+        <hr>
+        <h4 data-i18n="comments">Comments</h4><div id="taskComments"></div>
+        <div class="row gap"><input id="commentInput" class="grow" data-i18n-ph="comment_ph">
+          <button id="addCommentBtn" class="btn dark" data-i18n="add">Add</button></div>
+      </div>
+      <aside class="card-modal-side">
+        <section>
+          <h5 data-i18n="card_labels">Labels</h5>
+          <div id="taskModalLabels" class="card-labels"></div>
+          <label><span data-i18n="f_priority">Priority</span><select id="tPriority">
+            <option value="low"></option><option value="normal" selected></option>
+            <option value="high"></option><option value="urgent"></option></select></label>
+        </section>
+        <section>
+          <h5 data-i18n="card_members">Members</h5>
+          <div id="taskModalMember"></div>
+          <label><span data-i18n="f_assignee">Assignee</span><select id="tAssignee"></select></label>
+        </section>
+        <section>
+          <h5 data-i18n="card_due">Due date</h5>
+          <div id="taskModalDue"></div>
+          <label><span data-i18n="f_deadline">Deadline</span><input id="tDeadline" type="datetime-local"></label>
+        </section>
+        <section>
+          <h5 data-i18n="card_move">Move to list</h5>
+          <label><span data-i18n="f_status">Status</span><select id="tStatus"></select></label>
+        </section>
+        <section class="card-modal-actions">
+          <h5 data-i18n="card_actions">Actions</h5>
+          <button id="saveTaskBtn" class="btn primary" data-i18n="save">Save</button>
+          <button id="revisionBtn" class="btn ghost" data-i18n="revision_btn">Revision</button>
+          <button id="deleteTaskBtn" class="btn danger" data-i18n="delete">Delete</button>
+        </section>
+      </aside>
     </div>
-    <label><span data-i18n="f_link">Link</span><input id="tLink" placeholder="https://drive.google.com/…"></label>
-    <div class="row gap wrap">
-      <button id="saveTaskBtn" class="btn primary" data-i18n="save">Save</button>
-      <button id="revisionBtn" class="btn ghost" data-i18n="revision_btn">Revision</button>
-      <button id="deleteTaskBtn" class="btn danger" data-i18n="delete">Delete</button>
-    </div>
-    <hr>
-    <h4 data-i18n="comments">Comments</h4><div id="taskComments"></div>
-    <div class="row gap"><input id="commentInput" class="grow" data-i18n-ph="comment_ph">
-      <button id="addCommentBtn" class="btn dark" data-i18n="add">Add</button></div>
   </div>
 </div>
 

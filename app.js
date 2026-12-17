@@ -23,7 +23,8 @@ function showView(view){
   if(view==="attendance")refreshLocation();
 }
 window.onLangChange=()=>{ applyI18n(); $("pageTitle").textContent=t(VIEW_TITLES[currentView]||"nav_dashboard");
-  if(me){renderAll(); fillPriorityOptions();}
+  if(me){renderAll(); fillPriorityOptions();
+    if(!$("taskModal").classList.contains("hidden"))renderTaskModalMeta();}
   const g=document.querySelector("#gameTabs [data-game].active-game");
   if(g&&currentView==="games")g.click(); };
 const $ = id => document.getElementById(id);
@@ -38,7 +39,8 @@ function toast(t){const el=$("toast");el.textContent=t;el.classList.remove("hidd
   setTimeout(()=>el.classList.add("hidden"),2600);}
 
 let sb=null, me=null;
-let profiles=[],tasks=[],attendance=[],activity=[],channels=[],messages=[],scores=[];
+let profiles=[],tasks=[],comments=[],attendance=[],activity=[],channels=[],messages=[],scores=[];
+let openComposer=null, composerDraft="", dragTaskId=null, suppressCardClick=false;
 let currentChannel=null, editingTask=null;
 let officeSettings=null;          // {latitude, longitude, radius_m} — set by Owner/HR, never hardcoded
 let myPos=null, geoError="", geoBusy=false, officeFormDirty=false;
@@ -110,15 +112,17 @@ function demoSave(d){localStorage.setItem(DEMO_KEY,JSON.stringify(d));}
 /* ---------------- DATA LAYER ---------------- */
 async function loadAll(){
   if(DEMO){const d=demoDB();
-    profiles=d.profiles;tasks=d.tasks;attendance=d.attendance;activity=d.activity;
+    profiles=d.profiles;tasks=d.tasks;comments=d.comments||[];attendance=d.attendance;activity=d.activity;
     channels=d.channels;scores=d.scores;officeSettings=d.office_settings||null;
     if(!currentChannel&&channels.length)currentChannel=channels[0].id;
     messages=d.messages.filter(m=>m.channel_id===currentChannel);
   }else{
     const q=async(p)=>{const{data,error}=await p;if(error)throw error;return data||[];};
-    [profiles,tasks,attendance,activity,channels,scores]=await Promise.all([
+    [profiles,tasks,comments,attendance,activity,channels,scores]=await Promise.all([
       q(sb.from("profiles").select("*").order("display_name")),
-      q(sb.from("tasks").select("*").order("created_at",{ascending:false})),
+      q(sb.from("tasks").select("*").order("sort_order",{ascending:true,nullsFirst:false})
+        .order("created_at",{ascending:false})),
+      q(sb.from("task_comments").select("id,task_id,author_id,body,created_at").order("created_at").limit(1000)),
       q(sb.from("attendance").select("*").order("work_date",{ascending:false}).limit(200)),
       q(sb.from("activity_log").select("*").order("created_at",{ascending:false}).limit(300)),
       q(sb.from("channels").select("*").order("created_at")),
@@ -222,21 +226,215 @@ function actHtml(a){return `<div class="act"><b>${esc(nameOf(a.actor_id))}</b>
   <span class="role-pill">${esc(ROLES[roleOf(a.actor_id)]||"")}</span> ${esc(a.detail)}
   ${a.client_name?`· <i>${esc(a.client_name)}</i>`:""}<br><small>${fmtDT(a.created_at)}</small></div>`;}
 
+const LABEL_COLOURS=["#EF4303","#12805c","#2563eb","#7c3aed","#db2777","#b45309","#0f766e","#4d7c0f"];
+function hashColour(str){let h=0;for(const c of String(str||""))h=(h*31+c.charCodeAt(0))>>>0;
+  return LABEL_COLOURS[h%LABEL_COLOURS.length];}
+function initials(name){return String(name||"?").trim().split(/\s+/).slice(0,2)
+  .map(w=>w.charAt(0).toUpperCase()).join("")||"?";}
+function avatarHtml(id,cls=""){const p=profiles.find(x=>x.id===id);
+  if(!p)return `<span class="mini-avatar unassigned ${cls}" title="${esc(t("unassigned"))}">?</span>`;
+  return `<span class="mini-avatar ${cls}" style="background:${hashColour(p.display_name)}"
+    title="${esc(p.display_name)} (${esc(ROLES[p.role]||"")})">${esc(initials(p.display_name))}</span>`;}
+function dueBadge(task){
+  if(!task.deadline)return "";
+  const due=new Date(task.deadline),today=yangonDate();
+  const dueDay=yangonDate(due),done=["done","posted"].includes(task.status);
+  const cls=done?"due-done":dueDay<today?"due-overdue":dueDay===today?"due-today":"";
+  const label=dueDay===today&&!done?t("due_today")
+    :new Intl.DateTimeFormat(window.I18N&&I18N.lang==="my"?"my-MM":"en-GB",
+      {timeZone:CFG.TIMEZONE||"Asia/Yangon",day:"numeric",month:"short"}).format(due);
+  const title=dueDay<today&&!done?t("due_overdue")+" · "+fmtDT(task.deadline):fmtDT(task.deadline);
+  return `<span class="card-badge ${cls}" title="${esc(title)}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${esc(label)}</span>`;
+}
+function sortedTasks(list){return [...list].sort((a,b)=>
+  ((a.sort_order??1e9)-(b.sort_order??1e9)) ||
+  (new Date(b.created_at||0)-new Date(a.created_at||0)));}
+function fillBoardFilters(){
+  const keep=(id,html)=>{const el=$(id),v=el.value;el.innerHTML=html;el.value=v;};
+  const clients=[...new Set(tasks.map(x=>x.client_name).filter(Boolean))].sort();
+  keep("boardClientFilter",`<option value="">${t("filter_client")}</option>`+
+    clients.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join(""));
+  keep("boardAssigneeFilter",`<option value="">${t("filter_assignee")}</option>`+
+    profiles.filter(p=>p.active).map(p=>
+      `<option value="${p.id}">${esc(p.display_name)}</option>`).join(""));
+  keep("boardPriorityFilter",`<option value="">${t("filter_priority")}</option>`+
+    ["low","normal","high","urgent"].map(v=>
+      `<option value="${v}">${priLabel(v)}</option>`).join(""));
+  $("boardMembers").innerHTML=profiles.filter(p=>p.active).slice(0,8)
+    .map(p=>avatarHtml(p.id)).join("")+
+    (profiles.filter(p=>p.active).length>8
+      ?`<span class="mini-avatar more">+${profiles.filter(p=>p.active).length-8}</span>`:"");
+  $("boardMembers").title=t("board_members");
+}
+function cardHtml(task){
+  const nComments=comments.filter(c=>c.task_id===task.id).length;
+  return `<article class="task board-card" draggable="true" data-task="${task.id}" tabindex="0">
+    <div class="card-labels">
+      ${task.client_name?`<span class="label-chip" style="background:${hashColour(task.client_name)}">${esc(task.client_name)}</span>`:""}
+      <span class="label-chip pri-chip pri-${esc(task.priority||"normal")}">${esc(priLabel(task.priority))}</span>
+      ${task.revision_count?`<span class="label-chip revision-chip">${t("revision")} ${task.revision_count}</span>`:""}
+    </div>
+    <div class="card-title">${esc(task.title)}</div>
+    <div class="card-footer">
+      <div class="card-badges">${dueBadge(task)}
+        ${nComments?`<span class="card-badge" title="${esc(t("comments_count",{n:nComments}))}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>${nComments}</span>`:""}
+        ${task.attachment_url?`<span class="card-badge" title="${esc(t("attachment"))}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>`:""}
+      </div>
+      ${avatarHtml(task.assignee_id)}
+    </div></article>`;
+}
 function renderBoard(){
+  fillBoardFilters();
   const q=($("taskSearch").value||"").toLowerCase(),mineOnly=$("taskFilterMine").value==="mine";
-  $("board").innerHTML=STATUSES.map(status=>{const label=statusLabel(status);
-    const list=tasks.filter(t=>t.status===status
-      &&(!mineOnly||t.assignee_id===me.id)
-      &&(!q||(t.title+" "+t.client_name).toLowerCase().includes(q)));
-    return `<div class="col"><h4>${label}<span class="count">${list.length}</span></h4>${list.map(t=>`
-      <div class="task" data-task="${t.id}"><b>${esc(t.title)}</b>
-      <div class="meta"><span class="k">${t("f_client")}</span> ${esc(t.client_name||"—")}<br><span class="k">${t("f_assignee")}</span> ${esc(nameOf(t.assignee_id))}
-      ${t.deadline?`<br><span class="k">${t("f_deadline")}</span> ${fmtDT(t.deadline)}`:""}
-      <br><span class="pri-${esc(t.priority)}">${esc(priLabel(t.priority))}</span>
-      ${t.revision_count?` · ${t("revision")} ${t.revision_count}`:""}</div></div>`).join("")}</div>`;
+  const fClient=$("boardClientFilter").value,fAssignee=$("boardAssigneeFilter").value,
+        fPriority=$("boardPriorityFilter").value;
+  $("board").innerHTML=STATUSES.map(status=>{
+    const list=sortedTasks(tasks.filter(x=>x.status===status
+      &&(!mineOnly||x.assignee_id===me.id)
+      &&(!fClient||x.client_name===fClient)
+      &&(!fAssignee||x.assignee_id===fAssignee)
+      &&(!fPriority||(x.priority||"normal")===fPriority)
+      &&(!q||(x.title+" "+(x.client_name||"")+" "+nameOf(x.assignee_id)).toLowerCase().includes(q))));
+    const composer=openComposer===status
+      ?`<form class="card-composer" data-composer="${status}">
+          <textarea rows="3" data-composer-input placeholder="${esc(t("add_card_ph"))}">${esc(composerDraft)}</textarea>
+          <div class="row gap">
+            <button type="submit" class="btn primary composer-add">${t("add_card")}</button>
+            <button type="button" class="btn ghost composer-cancel" aria-label="${esc(t("cancel"))}">✕</button>
+          </div></form>`
+      :`<button type="button" class="add-card-btn" data-add-card="${status}">
+          <span aria-hidden="true">＋</span> ${t("add_card")}</button>`;
+    return `<section class="col board-list" data-list="${status}">
+      <header class="list-head"><h4>${statusLabel(status)}</h4>
+        <span class="count">${list.length}</span>
+        <span class="list-menu" title="${esc(t("list_menu"))}" aria-hidden="true">•••</span></header>
+      <div class="list-cards" data-cards="${status}">
+        ${list.map(cardHtml).join("")||`<p class="list-empty">${t("no_cards")}</p>`}
+      </div>${composer}</section>`;
   }).join("");
-  $("board").querySelectorAll("[data-task]").forEach(el=>
-    el.onclick=()=>openTask(tasks.find(t=>t.id===el.dataset.task)));
+  bindBoard();
+}
+function bindBoard(){
+  const board=$("board");
+  board.querySelectorAll("[data-task]").forEach(el=>{
+    el.onclick=()=>{if(suppressCardClick)return;
+      openTask(tasks.find(x=>x.id===el.dataset.task));};
+    el.onkeydown=e=>{if(e.key==="Enter")openTask(tasks.find(x=>x.id===el.dataset.task));};
+    el.addEventListener("dragstart",e=>{
+      dragTaskId=el.dataset.task;suppressCardClick=true;
+      e.dataTransfer.effectAllowed="move";
+      try{e.dataTransfer.setData("text/plain",dragTaskId);}catch(_){}
+      requestAnimationFrame(()=>el.classList.add("dragging"));
+    });
+    el.addEventListener("dragend",()=>{
+      el.classList.remove("dragging");dragTaskId=null;
+      board.querySelectorAll(".drop-placeholder").forEach(x=>x.remove());
+      board.querySelectorAll(".drag-over").forEach(x=>x.classList.remove("drag-over"));
+      setTimeout(()=>{suppressCardClick=false;},50);
+    });
+  });
+  board.querySelectorAll("[data-list]").forEach(listEl=>{
+    const cardsEl=listEl.querySelector("[data-cards]");
+    listEl.addEventListener("dragover",e=>{
+      if(!dragTaskId)return;e.preventDefault();
+      e.dataTransfer.dropEffect="move";
+      listEl.classList.add("drag-over");
+      let ph=board.querySelector(".drop-placeholder");
+      if(!ph){ph=document.createElement("div");ph.className="drop-placeholder";}
+      const after=[...cardsEl.querySelectorAll("[data-task]:not(.dragging)")]
+        .find(card=>{const r=card.getBoundingClientRect();
+          return e.clientY<r.top+r.height/2;});
+      if(after)cardsEl.insertBefore(ph,after);else cardsEl.appendChild(ph);
+      ph.dataset.beforeId=after?after.dataset.task:"";
+    });
+    listEl.addEventListener("dragleave",e=>{
+      if(!listEl.contains(e.relatedTarget))listEl.classList.remove("drag-over");});
+    listEl.addEventListener("drop",async e=>{
+      e.preventDefault();
+      const id=dragTaskId||e.dataTransfer.getData("text/plain");
+      const ph=board.querySelector(".drop-placeholder");
+      const beforeId=ph?.dataset.beforeId||null;
+      listEl.classList.remove("drag-over");ph?.remove();
+      if(id)await moveTask(id,listEl.dataset.list,beforeId);
+    });
+  });
+  board.querySelectorAll("[data-add-card]").forEach(btn=>btn.onclick=()=>{
+    openComposer=btn.dataset.addCard;composerDraft="";renderBoard();
+    const input=board.querySelector("[data-composer-input]");input?.focus();
+  });
+  board.querySelectorAll("[data-composer]").forEach(form=>{
+    const input=form.querySelector("[data-composer-input]");
+    input.oninput=()=>{composerDraft=input.value;};
+    input.onkeydown=e=>{
+      if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();form.requestSubmit();}
+      if(e.key==="Escape"){openComposer=null;composerDraft="";renderBoard();}
+    };
+    form.querySelector(".composer-cancel").onclick=()=>{
+      openComposer=null;composerDraft="";renderBoard();};
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const title=input.value.trim();if(!title){input.focus();return;}
+      const created=await createTask({title,client_name:"",brief:"",
+        status:form.dataset.composer,priority:"normal",assignee_id:null,
+        deadline:null,attachment_url:""});
+      openComposer=null;composerDraft="";
+      if(created){toast(t("card_added"));await loadAll();
+        openTask(tasks.find(x=>x.id===created.id)||created);}
+    };
+  });
+  const input=board.querySelector("[data-composer-input]");
+  if(input&&document.activeElement!==input){input.focus();
+    input.setSelectionRange(input.value.length,input.value.length);}
+}
+/* Single task write path — modal save, drag & drop and add-card all use it,
+   so demo localStorage, Supabase update and activity logging stay in one place. */
+async function updateTaskFields(task,payload,detail){
+  if(DEMO){const d=demoDB();const row=d.tasks.find(x=>x.id===task.id);
+    if(!row)return false;Object.assign(row,payload);demoSave(d);
+    if(detail)await logActivity("task_updated",detail,
+      payload.client_name??task.client_name,"task",task.id);
+  }else{
+    const{error}=await sb.from("tasks").update(payload).eq("id",task.id);
+    if(error){toast(t("save_failed",{msg:error.message}));return false;}
+    // status changes are logged by the DB trigger; other edits log here
+    if(detail&&payload.status===undefined)
+      await logActivity("task_updated",detail,
+        payload.client_name??task.client_name,"task",task.id);
+  }
+  return true;
+}
+async function createTask(payload){
+  const sortOrder=Math.max(0,...tasks.filter(x=>x.status===payload.status)
+    .map(x=>Number(x.sort_order)||0))+1000;
+  if(DEMO){const d=demoDB();
+    const row={id:uid(),...payload,sort_order:sortOrder,created_by:me.id,
+      revision_count:0,created_at:nowISO()};
+    d.tasks.push(row);demoSave(d);
+    await logActivity("task_created","Task အသစ်: "+payload.title,
+      payload.client_name,"task",row.id);
+    return row;
+  }
+  const{data,error}=await sb.from("tasks")
+    .insert({...payload,sort_order:sortOrder,created_by:me.id}).select().single();
+  if(error){toast(t("save_failed",{msg:error.message}));return null;}
+  return data;
+}
+async function moveTask(id,newStatus,beforeId){
+  const task=tasks.find(x=>x.id===id);if(!task)return;
+  const siblings=sortedTasks(tasks.filter(x=>x.status===newStatus&&x.id!==id));
+  const idx=beforeId?siblings.findIndex(x=>x.id===beforeId):siblings.length;
+  const prev=idx>0?Number(siblings[idx-1].sort_order):null;
+  const next=idx<siblings.length?Number(siblings[idx].sort_order):null;
+  const sortOrder=prev!=null&&next!=null?(prev+next)/2
+    :prev!=null?prev+1000:next!=null?next-1000:1000;
+  const statusChanged=task.status!==newStatus;
+  const ok=await updateTaskFields(task,{status:newStatus,sort_order:sortOrder},
+    statusChanged?"Task ရွှေ့: "+task.title+" → "+statusLabel(newStatus):null);
+  if(ok&&statusChanged)toast(t("moved_to",{list:statusLabel(newStatus)}));
+  await loadAll(); // re-render (also reverts the card if RLS rejected the move)
 }
 
 /* ---------------- TASK MODAL ---------------- */
@@ -253,10 +451,26 @@ async function openTask(task){
     profiles.filter(p=>p.active).map(p=>
     `<option value="${p.id}" ${task?.assignee_id===p.id?"selected":""}>${esc(p.display_name)} (${ROLES[p.role]})</option>`).join("");
   $("tDeadline").value=task?.deadline?new Date(task.deadline).toISOString().slice(0,16):"";
+  renderTaskModalMeta(task);
   $("deleteTaskBtn").style.display=task&&(me.role==="owner"||task.created_by===me.id)?"":"none";
   $("revisionBtn").style.display=task?"":"none";
   $("taskModal").classList.remove("hidden");
   await renderComments();
+}
+function renderTaskModalMeta(task=editingTask){
+  $("taskModalTitle").textContent=task?t("task_edit"):t("task_new");
+  const status=task?.status||$("tStatus").value||"brief";
+  $("taskModalMeta").innerHTML=
+    `<span class="in-list">${esc(t("in_list",{list:statusLabel(status)}))}</span>`;
+  $("taskModalLabels").innerHTML=
+    `${task?.client_name?`<span class="label-chip" style="background:${hashColour(task.client_name)}">${esc(task.client_name)}</span>`:""}
+     <span class="label-chip pri-chip pri-${esc(task?.priority||"normal")}">${esc(priLabel(task?.priority))}</span>`;
+  $("taskModalMember").innerHTML=task?.assignee_id
+    ?`<span class="member-line">${avatarHtml(task.assignee_id)} ${esc(nameOf(task.assignee_id))}</span>`
+    :`<span class="muted small">${t("unassigned")}</span>`;
+  $("taskModalDue").innerHTML=task?.deadline
+    ?dueBadge(task)+` <span class="muted small">${fmtDT(task.deadline)}</span>`
+    :`<span class="muted small">—</span>`;
 }
 async function renderComments(){
   let list=[];
@@ -265,6 +479,7 @@ async function renderComments(){
     else{const{data}=await sb.from("task_comments").select("*")
       .eq("task_id",editingTask.id).order("created_at");list=data||[];}
   }
+  if(editingTask)comments=[...comments.filter(c=>c.task_id!==editingTask.id),...list];
   $("taskComments").innerHTML=list.map(c=>
     `<div class="act"><b>${esc(nameOf(c.author_id))}</b> ${esc(c.body)}<br><small>${fmtDT(c.created_at)}</small></div>`
     ).join("")||"<p class='muted small'>"+t("no_comments")+"</p>";
@@ -276,19 +491,10 @@ async function saveTask(){
     deadline:$("tDeadline").value?new Date($("tDeadline").value).toISOString():null,
     attachment_url:$("tLink").value.trim()};
   if(!payload.title){toast(t("title_required"));return;}
-  if(DEMO){const d=demoDB();
-    if(editingTask){Object.assign(d.tasks.find(t=>t.id===editingTask.id),payload);}
-    else d.tasks.unshift({id:uid(),...payload,created_by:me.id,revision_count:0,created_at:nowISO()});
-    demoSave(d);
-    await logActivity(editingTask?"task_updated":"task_created",
-      (editingTask?"Task ပြင်: ":"Task အသစ်: ")+payload.title,payload.client_name,"task",editingTask?.id||"");
-  }else if(editingTask){
-    const{error}=await sb.from("tasks").update(payload).eq("id",editingTask.id);
-    if(error){toast(t("save_failed",{msg:error.message}));return;}
-  }else{
-    const{error}=await sb.from("tasks").insert({...payload,created_by:me.id});
-    if(error){toast(t("save_failed",{msg:error.message}));return;}
-  }
+  const ok=editingTask
+    ?await updateTaskFields(editingTask,payload,"Task ပြင်: "+payload.title)
+    :!!await createTask(payload);
+  if(!ok)return;
   $("taskModal").classList.add("hidden");toast(t("saved"));await loadAll();
 }
 
@@ -481,6 +687,13 @@ function bindUI(){
     $("gameArea").scrollIntoView({behavior:"smooth",block:"start"});
   });
   $("taskSearch").oninput=renderBoard;$("taskFilterMine").onchange=renderBoard;
+  ["boardClientFilter","boardAssigneeFilter","boardPriorityFilter"]
+    .forEach(id=>$(id).onchange=renderBoard);
+  $("boardClearFilters").onclick=()=>{
+    $("taskSearch").value="";$("globalSearch").value="";
+    $("taskFilterMine").value="";$("boardClientFilter").value="";
+    $("boardAssigneeFilter").value="";$("boardPriorityFilter").value="";
+    renderBoard();};
   $("newTaskBtn").onclick=()=>openTask(null);
   $("saveTaskBtn").onclick=saveTask;
   document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>
@@ -504,7 +717,7 @@ function bindUI(){
     if(DEMO){const d=demoDB();d.comments.push({id:uid(),task_id:editingTask.id,
       author_id:me.id,body,created_at:nowISO()});demoSave(d);}
     else await sb.from("task_comments").insert({task_id:editingTask.id,author_id:me.id,body});
-    await renderComments();};
+    await renderComments();renderBoard();};
   $("checkInBtn").onclick=()=>checkInOut("in");
   $("checkOutBtn").onclick=()=>checkInOut("out");
   $("refreshGeoBtn").onclick=refreshLocation;

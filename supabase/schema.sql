@@ -32,9 +32,12 @@ create table if not exists public.tasks (
   deadline timestamptz,
   attachment_url text not null default '',
   revision_count int not null default 0,
+  sort_order double precision not null default 1000, -- board card order within a list (drag & drop)
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- for databases created before sort_order existed:
+alter table public.tasks add column if not exists sort_order double precision not null default 1000;
 
 create table if not exists public.task_comments (
   id uuid primary key default gen_random_uuid(),
