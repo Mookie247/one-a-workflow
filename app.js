@@ -5,6 +5,12 @@ const CFG = window.APP_CONFIG || {};
 const DEMO = !CFG.SUPABASE_URL || CFG.SUPABASE_URL.includes("YOUR-PROJECT-REF")
           || !CFG.SUPABASE_ANON_KEY || CFG.SUPABASE_ANON_KEY.includes("YOUR_");
 const ROLES = {owner:"Owner",hr:"HR",account:"Account",content:"Content",graphic:"Graphic"};
+/* TEMPORARY (user request 2026-12-17): demo sign-in removed for now —
+   opening the site goes straight into the workspace as Admin (Owner).
+   Flip to false to restore the demo login screen; all login code and
+   demo accounts below stay intact. Real Supabase mode always requires
+   sign-in regardless of this flag. */
+const DEMO_SIGN_IN_DISABLED = true;
 /* DEMO mode only: clearly-labelled demo accounts, role from email.
    Never used in real mode — real sign-in goes through Supabase Auth.
    NOTE: demo-mode frontend auth is NOT real security (anyone can read
@@ -206,21 +212,36 @@ async function init(){
   if(DEMO){
     $("demoBanner").classList.remove("hidden");$("demoBadgeTop").classList.remove("hidden");
     $("noAccountHint").classList.add("hidden");
-    $("demoAccounts").classList.remove("hidden");
-    $("loginEmail").placeholder="owner@onea.demo";
-    renderDemoAccounts();
-    $("loginBtn").onclick=async()=>{
-      const email=$("loginEmail").value,password=$("loginPassword").value;
-      if(!email.trim()||!password){
-        $("loginError").textContent=t("demo_login_required");return;}
-      const account=await findDemoAccount(email,password);
-      if(!account){$("loginError").textContent=t("demo_login_failed");return;}
-      $("loginError").textContent="";
-      const d=demoDB();me=d.profiles.find(p=>p.id===account.profileId);
-      if(!me){$("loginError").textContent=t("demo_login_failed");return;}
-      localStorage.setItem("onea_workflow_demo_me",me.id);await enterApp();};
-    const saved=localStorage.getItem("onea_workflow_demo_me");
-    if(saved){const d=demoDB();me=d.profiles.find(p=>p.id===saved);if(me)await enterApp();}
+    if(DEMO_SIGN_IN_DISABLED){
+      /* Sign-in temporarily removed: enter straight away as Admin (Owner),
+         overriding any saved demo session for another role. Logout buttons
+         are hidden so nobody can get stuck on a login screen. */
+      $("loginView").classList.add("hidden");
+      $("logoutBtn").classList.add("hidden");
+      $("logoutBtnTop").classList.add("hidden");
+      const d=demoDB();
+      me=d.profiles.find(p=>p.id===DEMO_ADMIN.profileId)
+        ||{id:DEMO_ADMIN.profileId,email:DEMO_ADMIN.email,
+           display_name:DEMO_ADMIN.display_name,role:DEMO_ADMIN.role,active:true};
+      localStorage.setItem("onea_workflow_demo_me",me.id);
+      await enterApp();
+    }else{
+      $("demoAccounts").classList.remove("hidden");
+      $("loginEmail").placeholder="owner@onea.demo";
+      renderDemoAccounts();
+      $("loginBtn").onclick=async()=>{
+        const email=$("loginEmail").value,password=$("loginPassword").value;
+        if(!email.trim()||!password){
+          $("loginError").textContent=t("demo_login_required");return;}
+        const account=await findDemoAccount(email,password);
+        if(!account){$("loginError").textContent=t("demo_login_failed");return;}
+        $("loginError").textContent="";
+        const d=demoDB();me=d.profiles.find(p=>p.id===account.profileId);
+        if(!me){$("loginError").textContent=t("demo_login_failed");return;}
+        localStorage.setItem("onea_workflow_demo_me",me.id);await enterApp();};
+      const saved=localStorage.getItem("onea_workflow_demo_me");
+      if(saved){const d=demoDB();me=d.profiles.find(p=>p.id===saved);if(me)await enterApp();}
+    }
   }else{
     sb=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY);
     const{data:{session}}=await sb.auth.getSession();
@@ -236,6 +257,7 @@ async function init(){
   ["loginEmail","loginPassword"].forEach(id=>$(id).addEventListener("keydown",e=>{
     if(e.key==="Enter"){e.preventDefault();$("loginBtn").click();}}));
   const doLogout=async()=>{
+    if(DEMO&&DEMO_SIGN_IN_DISABLED)return; /* no login screen to return to */
     if(DEMO)localStorage.removeItem("onea_workflow_demo_me");
     else if(sb)await sb.auth.signOut();
     location.reload();};
