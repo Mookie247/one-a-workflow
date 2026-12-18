@@ -15,10 +15,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261218-0546">
+<link rel="stylesheet" href="styles.css?v=20261218-0940">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=20261218-0546"></script>
-<script src="i18n.js?v=20261218-0546"></script>
+<script src="config.js?v=20261218-0940"></script>
+<script src="i18n.js?v=20261218-0940"></script>
 </head>
 <body>
 <div id="demoBanner" class="demo-banner hidden" data-i18n="demo_banner">DEMO MODE</div>
@@ -69,6 +69,7 @@
       <div class="nav-group">
         <p class="nav-group-label" data-i18n="nav_group_team">Team</p>
         <button type="button" data-view="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg><span class="nav-label" data-i18n="nav_chat">Group Chat</span><span id="chatNavBadge" class="nav-badge hidden">0</span></button>
+        <button type="button" data-view="room"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M2 21h20"/><path d="M8 7h2M8 11h2M13 7h1M13 11h1"/><path d="M10 21v-4h4v4"/></svg><span class="nav-label" data-i18n="nav_room">Room</span><span id="roomNavBadge" class="nav-badge hidden">0</span></button>
         <button type="button" data-view="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span class="nav-label" data-i18n="nav_activity">Activity</span></button>
         <button type="button" data-view="team" id="navTeam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.8"/><path d="M17 15.2c2.4.3 4 1.9 4.6 4.8"/></svg><span class="nav-label" data-i18n="nav_team">Team</span></button>
       </div>
@@ -102,6 +103,7 @@
       </div>
       <div class="more-rows">
         <button type="button" class="more-row" data-view="clients"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/></svg></span><span class="more-row-label" data-i18n="nav_clients">Clients</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+        <button type="button" class="more-row" data-view="room"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16"/><path d="M2 21h20"/><path d="M8 7h2M8 11h2M13 7h1M13 11h1"/><path d="M10 21v-4h4v4"/></svg></span><span class="more-row-label" data-i18n="nav_room">Room</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button type="button" class="more-row" data-view="activity"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg></span><span class="more-row-label" data-i18n="nav_activity">Activity</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button type="button" class="more-row" data-view="team" id="navTeamSheet"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><circle cx="17.5" cy="9" r="2.8"/><path d="M17 15.2c2.4.3 4 1.9 4.6 4.8"/></svg></span><span class="more-row-label" data-i18n="nav_team">Team</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
         <button type="button" class="more-row" data-view="games"><span class="more-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 11v4M5 13h4"/><circle cx="16" cy="11.5" r=".6" fill="currentColor"/><circle cx="18.5" cy="14" r=".6" fill="currentColor"/></svg></span><span class="more-row-label" data-i18n="nav_games">Games Lounge</span><svg class="more-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
@@ -218,6 +220,17 @@
               <button type="button" class="btn primary quick-tile" id="dashReportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg><span data-i18n="qa_report">Daily report</span></button>
               <button type="button" class="btn ghost quick-tile" data-goto="games"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 11v4M5 13h4"/><circle cx="16" cy="11.5" r=".6" fill="currentColor"/><circle cx="18.5" cy="14" r=".6" fill="currentColor"/></svg><span data-i18n="qa_games">Games</span></button>
             </div>
+          </section>
+
+          <section class="panel bento-room" id="dashRoomPanel">
+            <div class="panel-head">
+              <div>
+                <p class="panel-eyebrow">VIRTUAL OFFICE</p>
+                <h3 data-i18n="room_title">Office Room</h3>
+              </div>
+              <button type="button" class="panel-action" data-goto="room" aria-label="Room"><span data-i18n="nav_room">Room</span><span aria-hidden="true">→</span></button>
+            </div>
+            <div id="dashRoom"></div>
           </section>
 
           <section class="panel bento-clients" id="dashClientsPanel">
@@ -384,6 +397,51 @@
               <button id="sendMsgBtn" class="btn primary" data-i18n="send">Send</button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- VIRTUAL OFFICE ROOM -->
+      <div class="view hidden" id="view-room">
+        <div class="room-page-head">
+          <div>
+            <p class="panel-eyebrow">ONE.A VIRTUAL OFFICE</p>
+            <h2 data-i18n="room_title">Office Room</h2>
+            <p class="view-subtitle" data-i18n="room_hint">See who is in the office and where everyone is.</p>
+          </div>
+          <div class="room-presence-summary" id="roomPresenceSummary"></div>
+        </div>
+        <section class="panel room-controls-panel">
+          <div class="room-my-state">
+            <div>
+              <p class="panel-eyebrow" data-i18n="room_my_mode">My mode</p>
+              <strong id="roomMyModeLabel">—</strong>
+              <span id="roomModeTimer" class="room-mode-timer"></span>
+            </div>
+            <button type="button" id="roomCheckInBtn" class="btn primary" data-i18n="room_go_checkin">Check in first</button>
+          </div>
+          <div class="room-mode-buttons" role="group" aria-label="Room mode">
+            <button type="button" class="room-mode-btn" data-room-mode="desk"><span aria-hidden="true">▦</span><span data-i18n="room_mode_desk">At desk</span></button>
+            <button type="button" class="room-mode-btn" data-room-mode="work"><span aria-hidden="true">⌨</span><span data-i18n="room_mode_work">Work Mode</span></button>
+            <button type="button" class="room-mode-btn" data-room-mode="break"><span aria-hidden="true">◉</span><span data-i18n="room_mode_break">Break / Eat</span></button>
+            <button type="button" class="room-mode-btn" data-room-mode="meeting"><span aria-hidden="true">◎</span><span data-i18n="room_mode_meeting">Meeting</span></button>
+            <button type="button" class="room-mode-btn" data-room-mode="games"><span aria-hidden="true">◆</span><span data-i18n="room_mode_games">Games</span></button>
+            <button type="button" class="room-mode-btn" data-room-mode="away"><span aria-hidden="true">↝</span><span data-i18n="room_mode_away">Walk / Away</span></button>
+          </div>
+          <p id="roomDemoNote" class="muted small hidden" data-i18n="room_demo_note">Demo simulation: teammates move around automatically.</p>
+        </section>
+        <section class="office-scene-wrap" aria-label="Virtual office">
+          <div id="officeScene" class="office-scene"></div>
+          <div id="roomAvatarCard" class="room-avatar-card hidden" role="dialog" aria-label="Profile"></div>
+        </section>
+        <div class="room-lists">
+          <section class="panel">
+            <div class="panel-head"><div><p class="panel-eyebrow">IN OFFICE</p><h3 data-i18n="room_in_office">In the office</h3></div></div>
+            <div id="roomInList" class="room-people-list"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><p class="panel-eyebrow">NOT IN YET</p><h3 data-i18n="room_not_in">Not in yet</h3></div></div>
+            <div id="roomOutList" class="room-people-list"></div>
+          </section>
         </div>
       </div>
 
@@ -700,7 +758,7 @@
 </div>
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-<script src="games.js?v=20261218-0546"></script>
-<script src="app.js?v=20261218-0546"></script>
+<script src="games.js?v=20261218-0940"></script>
+<script src="app.js?v=20261218-0940"></script>
 </body>
 </html>

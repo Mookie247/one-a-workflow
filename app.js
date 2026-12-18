@@ -62,10 +62,10 @@ const STATUSES = ["brief","content","graphic","review","revise","approve","poste
 const statusLabel = v => t("status_"+v);
 const priLabel = v => t("pri_"+(v||"normal"));
 const VIEW_TITLES = {dashboard:"nav_dashboard",tasks:"nav_tasks",clients:"nav_clients",
-  attendance:"nav_attendance",activity:"nav_activity",chat:"nav_chat",
+  attendance:"nav_attendance",activity:"nav_activity",chat:"nav_chat",room:"nav_room",
   games:"nav_games",team:"nav_team"};
 let currentView = "dashboard";
-const MORE_VIEWS = ["clients","activity","team","games"]; /* views inside the mobile More sheet */
+const MORE_VIEWS = ["clients","activity","team","games","room"]; /* views inside the mobile More sheet */
 function showView(view){
   currentView=view;
   document.querySelectorAll("#mainNav [data-view], #moreSheet [data-view]").forEach(x=>
@@ -78,6 +78,7 @@ function showView(view){
   if(view==="dashboard")animateCounters();
   $("pageTitle").textContent=t(VIEW_TITLES[view]||"nav_dashboard");
   if(view==="games")exitGameRoom();
+  if(view==="room")renderRoom();
   if(view==="attendance")refreshLocation();
   if(view==="chat")markChatNotificationsRead(currentChannel);
 }
@@ -169,7 +170,7 @@ function celebrate(){
 
 let sb=null, me=null;
 let profiles=[],tasks=[],comments=[],attendance=[],activity=[],channels=[],messages=[],scores=[];
-let clients=[],calendarEntries=[];
+let clients=[],calendarEntries=[],presenceRows=[];
 let openComposer=null, composerDraft="", dragTaskId=null, suppressCardClick=false;
 let currentChannel=null, editingTask=null, pendingTaskLink={};
 let pendingChatImages=[], channelPreviews={}, demoMemoryMessages=[];
@@ -248,7 +249,8 @@ function demoSeed(){
        status:"review",priority:"urgent",assignee_id:"demo-account",created_by:"demo-owner",
        deadline:new Date(t+day).toISOString(),attachment_url:"",revision_count:0,final_result:null,final_history:[],created_at:nowISO()}],
     comments:[],attendance:[],scores:[],daily_reports:[],birthday_wishes:[],
-    clients:seedClients(),calendar:[],
+    clients:seedClients(),calendar:[],presence:seedDemoPresence(P),
+    presence_log:[],
     notifications:[{id:uid(),type:"welcome",title_key:"notif_welcome_title",
       body_key:"notif_welcome_body",view:"dashboard",read:false,created_at:nowISO()}],
     office_settings:null, // demo: Owner/HR role sets it from the Check In/Out tab
@@ -280,6 +282,9 @@ function demoDB(){try{const d=JSON.parse(localStorage.getItem(DEMO_KEY));
         ?"demo-account":DEMO_ADMIN.profileId;
       if(x.final_result===undefined)x.final_result=null;
       if(!Array.isArray(x.final_history))x.final_history=[];});
+    if(!Array.isArray(d.presence))d.presence=seedDemoPresence(d.profiles);
+    if(!Array.isArray(d.presence_log))d.presence_log=[];
+    ensureDemoPresenceDay(d);
     if(!Array.isArray(d.clients))d.clients=seedClients();
     if(!Array.isArray(d.calendar))d.calendar=[];
     d.clients.forEach(c=>{const b=blankClient(c.name||"",c.id);
@@ -580,6 +585,7 @@ async function loadAll(){
     channels=d.channels;scores=d.scores;officeSettings=d.office_settings||null;
     birthdayWishes=d.birthday_wishes||[];
     clients=d.clients||[];calendarEntries=d.calendar||[];
+    presenceRows=d.presence||[];
     if(!currentChannel&&channels.length)currentChannel=channels[0].id;
     const allMsgs=[...(d.messages||[]),
       ...demoMemoryMessages.filter(m=>!(d.messages||[]).some(x=>x.id===m.id))];
@@ -610,6 +616,7 @@ async function loadAll(){
     clients=await qOpt(sb.from("clients").select("*").order("name"));
     calendarEntries=await qOpt(sb.from("content_calendar").select("*")
       .order("entry_date").order("entry_time",{nullsFirst:true}).limit(2000));
+    presenceRows=await qOpt(sb.from("presence").select("*"));
     const {data:office}=await sb.from("office_settings").select("*").eq("id",1).maybeSingle();
     officeSettings=office||null;
   }
@@ -766,6 +773,8 @@ async function afterLogin(user){
       async()=>{await loadAll();})
     .on("postgres_changes",{event:"*",schema:"public",table:"content_calendar"},
       async()=>{await loadAll();})
+    .on("postgres_changes",{event:"*",schema:"public",table:"presence"},
+      async()=>{await loadAll();})
     .subscribe();
 }
 async function enterApp(){
@@ -787,7 +796,7 @@ async function enterApp(){
 
 /* ---------------- RENDER ---------------- */
 function renderAll(){if(!me)return;renderMe();renderNotifications();
-  renderDashboard();renderBoard();renderClients();renderAttendance();
+  renderDashboard();renderBoard();renderClients();renderRoom();renderAttendance();
   renderActivity();renderChat();renderTeam();renderScores();}
 /* ---------------- BIRTHDAYS ----------------
    Profile birthday (My Profile) drives a dashboard banner on the day
@@ -989,7 +998,7 @@ function renderDashboard(){
       ${myAtt.check_out?" · "+t("dash_checked_out",{time:"<b>"+fmtDT(myAtt.check_out)+"</b>"}):" · "+t("dash_working")}`
     :t("dash_not_in");
   $("dashActivity").innerHTML=activity.slice(0,8).map(actHtml).join("")||emptyState(t("no_activity"),"activity");
-  renderFinalInbox();renderBirthdays();renderClientsDashboard();
+  renderFinalInbox();renderBirthdays();renderClientsDashboard();renderRoomDashboard();
 }
 function actHtml(a){return `<article class="act"><span class="act-dot" aria-hidden="true"></span>
   <div class="act-copy"><p><b>${esc(nameOf(a.actor_id))}</b>
@@ -1442,6 +1451,8 @@ async function checkInOut(kind){
   if(attBtn&&!reducedMotion()){attBtn.classList.remove("success-pulse");
     void attBtn.offsetWidth;attBtn.classList.add("success-pulse");}
   await loadAll();
+  /* Virtual office: walk in to the desk / walk out through the door. */
+  await setRoomMode(kind==="in"?"desk":"out",{force:true,fromAttendance:true});
 }
 async function saveOfficeSettings(lat,lng,radius){
   radius=Math.min(5000,Math.max(20,Number(radius)||200));
@@ -2075,7 +2086,7 @@ function buildDailyReport(slot,now=new Date()){
   const byStatus={};STATUSES.forEach(st=>byStatus[st]=tasks.filter(x=>x.status===st).length);
   const perPerson=team.map(p=>{
     const att=attToday.find(a=>a.user_id===p.id);
-    return {profile:p,attendance:att||null,
+    return {profile:p,attendance:att||null,breaks:roomBreakStats(p.id,date,now),
       done:doneToday.filter(x=>x.assignee_id===p.id),
       posted:postedToday.filter(x=>x.assignee_id===p.id),
       progress:inProgress.filter(x=>x.assignee_id===p.id)};});
@@ -2090,6 +2101,8 @@ function buildDailyReport(slot,now=new Date()){
       qc_passed:qcPassedToday.length,qc_failed:qcFailedToday.length,
       awaiting_qc:awaitingQc.length,finals:finalsToday.length,
       checked_in:attToday.length,team_total:team.length,late:late.length,
+      breaks:perPerson.reduce((n,pp)=>n+pp.breaks.count,0),
+      break_minutes:perPerson.reduce((n,pp)=>n+pp.breaks.minutes,0),
       messages:messagesToday},
     doneToday,postedToday,inProgress,inRevise,overdue,revisionsToday,awaitingQc,qcPassedToday,qcFailedToday,finalsToday,
     byStatus,perPerson,activityToday};
@@ -2120,7 +2133,8 @@ function renderDailyReport(){
     [c.in_progress,t("report_in_progress")],[c.overdue,t("report_overdue")],
     [c.revisions,t("report_revisions_today")],[c.finals||0,t("report_finals_today")],
     [c.checked_in+" / "+c.team_total,t("report_checked_in")],
-    [c.late,t("report_late")]];
+    [c.late,t("report_late")],
+    [c.breaks||0,t("report_breaks")]];
   const list=(items)=>items.length?`<ul class="report-list">${items.map(reportTaskLine).join("")}</ul>`
     :`<p class="muted">${esc(t("report_none"))}</p>`;
   const history=loadReportHistory().filter(h=>h.id!==r.date+"-"+r.slot).slice(0,10);
@@ -2153,7 +2167,8 @@ function renderDailyReport(){
             +(pp.attendance.is_late?' · <span class="late">'+esc(t("report_late_short"))+"</span>":"")
           :esc(t("report_not_checked"))}</span>
         <span class="muted small">${esc(t("report_person_counts",
-          {done:pp.done.length+pp.posted.length,progress:pp.progress.length}))}</span>
+          {done:pp.done.length+pp.posted.length,progress:pp.progress.length}))}
+          · ${esc(t("report_person_breaks",{n:pp.breaks?pp.breaks.count:0,mins:pp.breaks?pp.breaks.minutes:0}))}</span>
         </div></div>`).join("")}</div>
     <h4>${esc(t("report_activity"))}</h4>
     ${r.activityToday.length?r.activityToday.map(actHtml).join("")
@@ -2193,7 +2208,7 @@ function buildReportText(r=currentReport){
     `${t("report_done_today")}: ${c.done} · ${t("report_posted_today")}: ${c.posted} · ${t("report_in_progress")}: ${c.in_progress} · ${t("report_overdue")}: ${c.overdue}`,
     `${t("report_revisions_today")}: ${c.revisions} · ${t("report_in_revise")}: ${c.in_revise} · ${t("report_finals_today")}: ${c.finals||0}`,
     t("report_qc_line",{passed:c.qc_passed,failed:c.qc_failed,awaiting:c.awaiting_qc}),
-    `${t("report_checked_in")}: ${c.checked_in}/${c.team_total} · ${t("report_late")}: ${c.late}`,
+    `${t("report_checked_in")}: ${c.checked_in}/${c.team_total} · ${t("report_late")}: ${c.late} · ${t("report_break_line",{n:c.breaks||0,mins:c.break_minutes||0})}`,
     t("report_messages",{n:c.messages}),"",
     t("report_done_list"),
     ...([...r.doneToday,...r.postedToday].length
@@ -2211,7 +2226,7 @@ function buildReportText(r=currentReport){
     ...r.perPerson.map(pp=>`- ${pp.profile.display_name}: ${pp.attendance
       ?t("report_checked_at",{time:fmtDT(pp.attendance.check_in)})+(pp.attendance.is_late?" ("+t("report_late_short")+")":"")
       :t("report_not_checked")} · ${t("report_person_counts",
-        {done:pp.done.length+pp.posted.length,progress:pp.progress.length})}`),
+        {done:pp.done.length+pp.posted.length,progress:pp.progress.length})} · ${t("report_person_breaks",{n:pp.breaks?pp.breaks.count:0,mins:pp.breaks?pp.breaks.minutes:0})}`),
   ].join("\n");
 }
 async function copyDailyReport(){
@@ -3390,6 +3405,480 @@ window.Clients={openClient,closeClientDetail,startNewClient,saveSelectedClient,
   _state:()=>({clients,calendarEntries,selectedClientId,clientTab,calendarCursor})};
 
 
+/* ---------------- VIRTUAL OFFICE ROOM ----------------
+   2D office scene (CSS/SVG only). Presence modes drive avatar position:
+   check-in -> own desk, Work Mode -> typing at desk, Break -> dining room
+   at the back, Meeting -> meeting corner, Games -> sofa corner,
+   Away -> wandering the walkway, check-out -> walks out the door.
+   Demo: seeded teammates simulate movement (labelled in the UI).
+   Real: public.presence rows (own-row write, team read) + realtime. */
+const ROOM_MODES=["out","desk","work","break","meeting","games","away"];
+const ROOM_MODE_ICONS={out:"○",desk:"▦",work:"⌨",break:"◉",meeting:"◎",games:"◆",away:"↝"};
+const ROOM_MODE_ZONE={out:"entrance",desk:"desks",work:"desks",break:"dining",
+  meeting:"meeting",games:"games",away:"corridor"};
+const ROOM_PROFILE_STATUS={out:"available",desk:"available",work:"busy",
+  break:"available",meeting:"meeting",games:"available",away:"available"};
+const ROOM_DESKS=[];
+[52,68,84].forEach(y=>[15,29,43,57].forEach(x=>ROOM_DESKS.push({x,y})));
+const ROOM_SPOTS={
+  entrance:[{x:50,y:94},{x:44,y:94},{x:56,y:94},{x:38,y:94},{x:62,y:94}],
+  meeting:[{x:11,y:15},{x:17,y:11},{x:23,y:15},{x:11,y:24},{x:23,y:24},{x:17,y:27}],
+  dining:[{x:65,y:15},{x:75,y:13},{x:85,y:15},{x:65,y:25},{x:75,y:27},{x:85,y:25},{x:92,y:20}],
+  games:[{x:80,y:66},{x:88,y:66},{x:80,y:79},{x:88,y:79},{x:84,y:88}],
+  corridor:[{x:24,y:36},{x:42,y:36},{x:60,y:36},{x:72,y:44},{x:72,y:58},{x:34,y:94},{x:66,y:94}]};
+let roomAvatarPos={}, roomSelectedId=null, roomSceneLang="";
+let roomTimerInt=null, roomWanderInt=null, roomWanderStep=0;
+
+function seedDemoPresence(profileList){
+  const today=yangonDate(),now=Date.now();
+  const seed={ "demo-owner":{mode:"work",mins:42,breaks:1,breakMins:12},
+    "demo-hr":{mode:"meeting",mins:18,breaks:0,breakMins:0},
+    "demo-account":{mode:"desk",mins:25,breaks:1,breakMins:15},
+    "demo-content":{mode:"work",mins:55,breaks:1,breakMins:10},
+    "demo-graphic":{mode:"break",mins:6,breaks:2,breakMins:18} };
+  return (profileList||[]).map(p=>{
+    const cfg=seed[p.id]||{mode:"out",mins:0,breaks:0,breakMins:0};
+    return {user_id:p.id,mode:cfg.mode,zone:ROOM_MODE_ZONE[cfg.mode],
+      work_date:today,mode_since:new Date(now-cfg.mins*60000).toISOString(),
+      break_count:cfg.breaks,break_total_seconds:cfg.breakMins*60,
+      work_total_seconds:cfg.mode==="work"?cfg.mins*60:0,
+      updated_at:nowISO()};});
+}
+function ensureDemoPresenceDay(d){
+  const today=yangonDate();
+  const stale=(d.presence||[]).some(r=>r.work_date!==today);
+  if(!stale&&(d.presence||[]).length)return;
+  const fresh=seedDemoPresence(d.profiles||[]);
+  /* Keep the current user's same-day row if it exists; reset demo teammates. */
+  d.presence=fresh;
+  if(Array.isArray(d.presence_log))
+    d.presence_log=d.presence_log.filter(x=>x.work_date===today);
+}
+function roomDeskIndex(profileId){
+  const list=profiles.filter(p=>p.active!==false);
+  const i=list.findIndex(p=>p.id===profileId);
+  return i<0?0:i%ROOM_DESKS.length;
+}
+function roomSpotFor(profile,mode){
+  const list=profiles.filter(p=>p.active!==false);
+  const idx=Math.max(0,list.findIndex(p=>p.id===profile.id));
+  if(mode==="desk"||mode==="work"){
+    const d=ROOM_DESKS[roomDeskIndex(profile.id)];
+    const overflow=Math.floor(idx/ROOM_DESKS.length);
+    return {x:d.x+(overflow?2.2:0),y:d.y+5.2};
+  }
+  const spots=ROOM_SPOTS[ROOM_MODE_ZONE[mode]]||ROOM_SPOTS.corridor;
+  return spots[idx%spots.length];
+}
+function attendanceToday(userId){
+  return attendance.find(a=>a.user_id===userId&&a.work_date===yangonDate())||null;
+}
+function checkedInNow(userId){
+  const a=attendanceToday(userId);
+  return !!(a&&a.check_in&&!a.check_out);
+}
+function presenceRow(userId){
+  return presenceRows.find(r=>r.user_id===userId&&r.work_date===yangonDate())||null;
+}
+function roomModeOf(profile){
+  const row=presenceRow(profile.id);
+  if(row&&ROOM_MODES.includes(row.mode)){
+    /* Attendance wins for the current user / real mode. */
+    if(!DEMO||profile.id===(me&&me.id)){
+      if(!checkedInNow(profile.id))return "out";
+      if(row.mode==="out"){
+        const att=attendanceToday(profile.id);
+        /* An explicit walk-out after check-in wins; a stale "out" row
+           from before check-in means the avatar should be at the desk. */
+        return att&&row.explicit_out&&row.updated_at>att.check_in?"out":"desk";
+      }
+    }
+    return row.mode;
+  }
+  if(checkedInNow(profile.id))return "desk";
+  return "out";
+}
+function roomPeople(){
+  return profiles.filter(p=>p.active!==false)
+    .map(p=>({profile:p,mode:roomModeOf(p),row:presenceRow(p.id),
+      attendance:attendanceToday(p.id)}));
+}
+function roomInOffice(){
+  return roomPeople().filter(x=>x.mode!=="out");
+}
+function fmtRoomDuration(seconds){
+  seconds=Math.max(0,Math.floor(seconds||0));
+  const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;
+  if(h)return h+"h "+String(m).padStart(2,"0")+"m";
+  if(m)return m+"m "+String(s).padStart(2,"0")+"s";
+  return s+"s";
+}
+function roomModeElapsed(row){
+  if(!row||!row.mode_since)return 0;
+  return Math.max(0,(Date.now()-new Date(row.mode_since).getTime())/1000);
+}
+function roomBreakStats(userId,date,now=new Date()){
+  const row=presenceRows.find(r=>r.user_id===userId&&r.work_date===date);
+  if(!row)return {count:0,minutes:0,workMinutes:0};
+  let breakSec=Number(row.break_total_seconds)||0;
+  let workSec=Number(row.work_total_seconds)||0;
+  const elapsed=row.mode_since
+    ?Math.max(0,(now-new Date(row.mode_since))/1000):0;
+  if(row.mode==="break")breakSec+=elapsed;
+  if(row.mode==="work")workSec+=elapsed;
+  return {count:Number(row.break_count)||0,
+    minutes:Math.round(breakSec/60),workMinutes:Math.round(workSec/60)};
+}
+function roomAvatarHtml(person){
+  const p=person.profile,mode=person.mode;
+  const bodyColour=hashColour(p.display_name);
+  return `<button type="button" class="room-avatar mode-${mode}${me&&p.id===me.id?" is-me":""}"
+      data-room-avatar="${esc(p.id)}" data-mode="${mode}" data-zone="${ROOM_MODE_ZONE[mode]}"
+      aria-label="${esc(p.display_name)} — ${esc(t("room_mode_"+mode))}">
+    <span class="room-avatar-bubble" aria-hidden="true">${ROOM_MODE_ICONS[mode]}</span>
+    <span class="room-avatar-figure" aria-hidden="true">
+      <span class="room-avatar-head">${avatarInner(p)}</span>
+      <span class="room-avatar-body" style="background:${bodyColour}"></span>
+      <span class="room-avatar-legs"><i></i><i></i></span>
+      ${mode==="work"?'<span class="room-laptop"></span>':""}
+      ${mode==="break"?'<span class="room-plate"><i></i></span>':""}
+    </span>
+    <span class="room-avatar-name">${esc(p.display_name.split(" ")[0])}</span>
+    <span class="room-avatar-shadow" aria-hidden="true"></span>
+  </button>`;
+}
+function buildOfficeScene(){
+  const scene=$("officeScene");if(!scene)return;
+  const lang=window.I18N?I18N.lang:"my";
+  if(scene.dataset.built==="1"&&roomSceneLang===lang)return;
+  roomSceneLang=lang;scene.dataset.built="1";
+  const desks=ROOM_DESKS.map((d,i)=>`
+    <div class="office-desk" style="left:${((d.x-4)/63*100).toFixed(1)}%;top:${((d.y-42)/52*100).toFixed(1)}%" aria-hidden="true">
+      <span class="desk-monitor"><i></i></span><span class="desk-top"></span>
+      <span class="desk-chair"></span><span class="desk-num">${i+1}</span>
+    </div>`).join("");
+  scene.innerHTML=`
+    <div class="office-floor" aria-hidden="true"></div>
+    <div class="office-zone zone-meeting"><span class="zone-label">${esc(t("room_zone_meeting"))}</span>
+      <div class="meeting-table" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="office-board" aria-hidden="true">ONE.A</div></div>
+    <div class="office-zone zone-dining"><span class="zone-label">${esc(t("room_zone_dining"))}</span>
+      <div class="dining-table" aria-hidden="true">
+        <span class="food-plate f1"></span><span class="food-plate f2"></span>
+        <span class="food-plate f3"></span><span class="coffee-cup c1"></span>
+        <span class="coffee-cup c2"></span></div>
+      <div class="dining-counter" aria-hidden="true"><i></i><i></i><i></i></div></div>
+    <div class="office-zone zone-desks"><span class="zone-label">${esc(t("room_zone_desks"))}</span>${desks}</div>
+    <div class="office-zone zone-games"><span class="zone-label">${esc(t("room_zone_games"))}</span>
+      <div class="office-sofa" aria-hidden="true"><i></i><i></i></div>
+      <div class="office-tv" aria-hidden="true">ONE</div>
+      <div class="office-rug" aria-hidden="true"></div></div>
+    <div class="office-corridor" aria-hidden="true"><span>${esc(t("room_zone_corridor"))}</span></div>
+    <div class="office-wall-sign" aria-hidden="true"><span class="wall-logo">1</span>
+      <span><b>ONE.A</b><small>ONE TEAM, ONE VISION.</small></span></div>
+    <div class="office-plant plant-a" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="office-plant plant-b" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="office-plant plant-c" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="office-door" aria-hidden="true"><span>${esc(t("room_zone_entrance"))}</span><i></i></div>
+    <div id="roomAvatarLayer" class="room-avatar-layer"></div>`;
+}
+function roomWaypointPath(from,to){
+  if(reducedMotion())return [to];
+  const pts=[from];
+  const corridorY=36;
+  const fromZoneY=from.y<32,toZoneY=to.y<32;
+  if(Math.abs(from.x-to.x)>3&&(fromZoneY!==toZoneY||from.y>88||to.y>88)){
+    pts.push({x:from.x,y:corridorY});
+    pts.push({x:to.x,y:corridorY});
+  }else if(Math.abs(from.y-to.y)>18){
+    pts.push({x:from.x,y:corridorY});
+    pts.push({x:to.x,y:corridorY});
+  }
+  pts.push(to);
+  return pts.filter((pt,i)=>i===0
+    ||Math.abs(pt.x-pts[i-1].x)>0.5||Math.abs(pt.y-pts[i-1].y)>0.5);
+}
+function moveRoomAvatar(el,profileId,to,animate=true){
+  const from=roomAvatarPos[profileId]||{x:50,y:94};
+  roomAvatarPos[profileId]={...to};
+  el.dataset.x=String(to.x);el.dataset.y=String(to.y);
+  clearTimeout(el._roomMoveTimer);
+  if(!animate||reducedMotion()){
+    el.classList.remove("walking");
+    el.style.left=to.x+"%";el.style.top=to.y+"%";
+    el.style.zIndex=String(20+Math.round(to.y));
+    return;
+  }
+  const path=roomWaypointPath(from,to);
+  let i=1;
+  const step=()=>{
+    if(i>=path.length){el.classList.remove("walking");return;}
+    const prev=path[i-1],next=path[i];
+    const dist=Math.hypot(next.x-prev.x,next.y-prev.y);
+    const dur=Math.max(280,Math.min(1500,dist*34));
+    el.classList.add("walking");
+    el.classList.toggle("facing-left",next.x<prev.x-0.5);
+    el.style.transitionDuration=dur+"ms";
+    el.style.left=next.x+"%";el.style.top=next.y+"%";
+    el.style.zIndex=String(20+Math.round(next.y));
+    i++;
+    el._roomMoveTimer=setTimeout(step,dur+30);
+  };
+  /* Start from the stored position so transitions have somewhere to go. */
+  el.style.transitionDuration="0ms";
+  el.style.left=from.x+"%";el.style.top=from.y+"%";
+  void el.offsetWidth;
+  step();
+}
+function renderRoomAvatars(people){
+  const layer=$("roomAvatarLayer");if(!layer)return;
+  const inOffice=people.filter(x=>x.mode!=="out");
+  const seen=new Set();
+  inOffice.forEach(person=>{
+    const p=person.profile;seen.add(p.id);
+    let el=layer.querySelector(`[data-room-avatar="${CSS.escape(p.id)}"]`);
+    const target=roomSpotFor(p,person.mode);
+    if(!el){
+      const wrap=document.createElement("div");
+      wrap.innerHTML=roomAvatarHtml(person);
+      el=wrap.firstElementChild;
+      layer.appendChild(el);
+      el.onclick=()=>openRoomAvatarCard(p.id);
+      /* New arrivals walk in from the entrance door. */
+      roomAvatarPos[p.id]={x:50,y:94};
+      moveRoomAvatar(el,p.id,target,true);
+    }else{
+      const prevMode=el.dataset.mode;
+      if(prevMode!==person.mode){
+        const wrap=document.createElement("div");
+        wrap.innerHTML=roomAvatarHtml(person);
+        const fresh=wrap.firstElementChild;
+        fresh.style.left=el.style.left;fresh.style.top=el.style.top;
+        fresh.style.zIndex=el.style.zIndex;
+        el.replaceWith(fresh);el=fresh;
+        el.onclick=()=>openRoomAvatarCard(p.id);
+      }
+      moveRoomAvatar(el,p.id,target,true);
+    }
+  });
+  layer.querySelectorAll("[data-room-avatar]").forEach(el=>{
+    if(!seen.has(el.dataset.roomAvatar)){
+      const id=el.dataset.roomAvatar;
+      moveRoomAvatar(el,id,{x:50,y:96},true);
+      setTimeout(()=>{el.remove();delete roomAvatarPos[id];},
+        reducedMotion()?0:1700);
+    }});
+}
+function roomPersonRow(person){
+  const p=person.profile;
+  return `<button type="button" class="room-person-row" data-room-person="${esc(p.id)}">
+    ${avatarHtml(p.id)}
+    <span class="room-person-meta"><b>${esc(p.display_name)}</b>
+    <small>${esc(ROLES[p.role]||"")} · ${esc(t("room_mode_"+person.mode))}</small></span>
+    <span class="room-person-icon mode-${person.mode}" aria-hidden="true">${ROOM_MODE_ICONS[person.mode]}</span>
+  </button>`;
+}
+function renderRoom(){
+  if(!me||!$("officeScene"))return;
+  buildOfficeScene();
+  const people=roomPeople();
+  const inOffice=people.filter(x=>x.mode!=="out");
+  const out=people.filter(x=>x.mode==="out");
+  renderRoomAvatars(people);
+  const summary=$("roomPresenceSummary");
+  if(summary)summary.innerHTML=`<strong>${inOffice.length}</strong>
+    <span>${esc(t("room_in_count",{n:inOffice.length}))}</span>
+    <span class="room-summary-avatars">${inOffice.slice(0,8)
+      .map(x=>avatarHtml(x.profile.id)).join("")}</span>`;
+  const badge=$("roomNavBadge");
+  if(badge){badge.textContent=String(inOffice.length);
+    badge.classList.toggle("hidden",inOffice.length===0);}
+  $("roomInList").innerHTML=inOffice.length
+    ?inOffice.map(roomPersonRow).join("")
+    :emptyState(t("room_none_in"),"spark");
+  $("roomOutList").innerHTML=out.length
+    ?out.map(roomPersonRow).join("")
+    :emptyState(t("room_everyone_in"),"spark");
+  document.querySelectorAll("[data-room-person]").forEach(b=>
+    b.onclick=()=>openRoomAvatarCard(b.dataset.roomPerson));
+  const myMode=roomModeOf(me);
+  const checked=checkedInNow(me.id);
+  $("roomMyModeLabel").textContent=t("room_mode_"+myMode);
+  document.querySelectorAll("[data-room-mode]").forEach(b=>{
+    b.classList.toggle("active",b.dataset.roomMode===myMode);
+    b.disabled=!checked;
+    b.setAttribute("aria-pressed",String(b.dataset.roomMode===myMode));});
+  const checkBtn=$("roomCheckInBtn");
+  if(checkBtn)checkBtn.classList.toggle("hidden",checked);
+  const note=$("roomDemoNote");
+  if(note)note.classList.toggle("hidden",!DEMO);
+  updateRoomTimers();
+  if(roomSelectedId)renderRoomAvatarCard(roomSelectedId,false);
+  startRoomLoops();
+}
+function updateRoomTimers(){
+  const el=$("roomModeTimer");if(!el||!me)return;
+  const row=presenceRow(me.id),mode=roomModeOf(me);
+  if(mode==="out"||!row){el.textContent="";return;}
+  const elapsed=fmtRoomDuration(roomModeElapsed(row));
+  const stats=roomBreakStats(me.id,yangonDate());
+  el.textContent=(mode==="work"?t("room_work_timer",{time:elapsed})
+    :mode==="break"?t("room_break_timer",{time:elapsed})
+    :t("room_mode_timer",{mode:t("room_mode_"+mode),time:elapsed}))
+    +" · "+t("room_break_total",{n:stats.count,mins:stats.minutes});
+}
+function renderRoomDashboard(){
+  const wrap=$("dashRoom");if(!wrap||!me)return;
+  const inOffice=roomInOffice();
+  const badge=$("roomNavBadge");
+  if(badge){badge.textContent=String(inOffice.length);
+    badge.classList.toggle("hidden",inOffice.length===0);}
+  if(!inOffice.length){
+    wrap.innerHTML=emptyState(t("dash_room_empty"),"spark")
+      +`<button type="button" class="btn primary room-dash-open" data-room-open>${esc(t("dash_room_open"))}</button>`;
+  }else{
+    const counts={};
+    inOffice.forEach(x=>counts[x.mode]=(counts[x.mode]||0)+1);
+    wrap.innerHTML=`<div class="room-dash-strip">
+      <div class="room-dash-avatars">${inOffice.slice(0,10).map(x=>
+        `<span class="room-dash-avatar" title="${esc(x.profile.display_name)} — ${esc(t("room_mode_"+x.mode))}">
+          ${avatarHtml(x.profile.id)}<i class="mode-${x.mode}">${ROOM_MODE_ICONS[x.mode]}</i></span>`).join("")}</div>
+      <div class="room-dash-meta"><strong>${esc(t("dash_room_in",{n:inOffice.length}))}</strong>
+        <span>${Object.keys(counts).map(m=>
+          `${esc(t("room_mode_"+m))} ${counts[m]}`).join(" · ")}</span></div>
+      <button type="button" class="btn primary" data-room-open>${esc(t("dash_room_open"))}</button>
+    </div>`;
+  }
+  wrap.querySelectorAll("[data-room-open]").forEach(b=>
+    b.onclick=()=>showView("room"));
+}
+function openRoomAvatarCard(profileId){
+  roomSelectedId=profileId;
+  renderRoomAvatarCard(profileId,true);
+}
+function renderRoomAvatarCard(profileId,focusCard=true){
+  const card=$("roomAvatarCard");if(!card)return;
+  const person=roomPeople().find(x=>x.profile.id===profileId);
+  if(!person){card.classList.add("hidden");return;}
+  const p=person.profile,pos=roomAvatarPos[p.id]||roomSpotFor(p,person.mode);
+  card.classList.remove("hidden");
+  card.style.left=Math.min(88,Math.max(12,pos.x))+"%";
+  card.style.top=Math.max(4,pos.y-16)+"%";
+  card.innerHTML=`
+    <button type="button" class="room-card-close" data-room-card-close aria-label="Close">✕</button>
+    <div class="room-card-head">${avatarHtml(p.id)}
+      <div><strong>${esc(p.display_name)}</strong>
+      <span>${esc(ROLES[p.role]||"")}${p.title?" · "+esc(p.title):""}</span></div></div>
+    <p class="room-card-mode mode-${person.mode}">${ROOM_MODE_ICONS[person.mode]}
+      ${esc(t("room_mode_"+person.mode))}</p>
+    <p class="muted small">${person.attendance&&person.attendance.check_in
+      ?esc(t("room_checked_in_at",{time:fmtDT(person.attendance.check_in)}))
+      :esc(t("room_not_checked_in"))}</p>
+    <div class="row gap">
+      <button type="button" class="btn primary small-btn" data-room-message>${esc(t("room_message"))}</button>
+      <button type="button" class="btn ghost small-btn" data-room-profile>${esc(t("room_view_profile"))}</button>
+    </div>`;
+  card.querySelector("[data-room-card-close]").onclick=()=>{
+    roomSelectedId=null;card.classList.add("hidden");};
+  card.querySelector("[data-room-message]").onclick=()=>{
+    card.classList.add("hidden");showView("chat");
+    const input=$("msgInput");
+    if(input){input.value="@"+p.display_name.split(" ")[0]+" ";input.focus();}};
+  card.querySelector("[data-room-profile]").onclick=()=>{
+    card.classList.add("hidden");openMemberProfile(p.id);};
+  if(focusCard&&currentView!=="room")showView("room");
+}
+async function setRoomMode(mode,opts={}){
+  if(!me||!ROOM_MODES.includes(mode))return false;
+  if(mode!=="out"&&!checkedInNow(me.id)&&!opts.force){
+    toast(t("room_checkin_first"));showView("attendance");return false;
+  }
+  const today=yangonDate(),now=new Date();
+  const prev=presenceRow(me.id);
+  const prevMode=prev?prev.mode:"out";
+  let breakTotal=Number(prev?.break_total_seconds)||0;
+  let workTotal=Number(prev?.work_total_seconds)||0;
+  let breakCount=Number(prev?.break_count)||0;
+  if(prev&&prev.mode_since){
+    const elapsed=Math.max(0,(now-new Date(prev.mode_since))/1000);
+    if(prevMode==="break")breakTotal+=elapsed;
+    if(prevMode==="work")workTotal+=elapsed;
+  }
+  if(mode==="break"&&prevMode!=="break")breakCount+=1;
+  const spot=roomSpotFor(me,mode);
+  const row={user_id:me.id,mode,zone:ROOM_MODE_ZONE[mode],work_date:today,
+    x:spot.x,y:spot.y,mode_since:now.toISOString(),explicit_out:mode==="out",
+    break_count:breakCount,break_total_seconds:Math.round(breakTotal),
+    work_total_seconds:Math.round(workTotal),updated_at:now.toISOString()};
+  presenceRows=presenceRows.filter(r=>!(r.user_id===me.id&&r.work_date===today));
+  presenceRows.push(row);
+  me.status=ROOM_PROFILE_STATUS[mode];
+  const mine=profiles.find(p=>p.id===me.id);
+  if(mine)mine.status=me.status;
+  if(DEMO){
+    const d=demoDB();
+    d.presence=(d.presence||[]).filter(r=>!(r.user_id===me.id&&r.work_date===today));
+    d.presence.push(row);
+    if(!Array.isArray(d.presence_log))d.presence_log=[];
+    d.presence_log.push({id:uid(),user_id:me.id,mode,work_date:today,
+      started_at:now.toISOString()});
+    const prof=d.profiles.find(p=>p.id===me.id);
+    if(prof)prof.status=me.status;
+    demoSave(d);
+  }else if(sb){
+    const{error}=await sb.from("presence").upsert(row,{onConflict:"user_id,work_date"});
+    if(error)toast(t("save_failed",{msg:error.message}));
+    await sb.from("profiles").update({status:me.status}).eq("id",me.id);
+  }
+  renderMe();renderRoom();renderRoomDashboard();
+  if(!opts.silent&&prevMode!==mode){
+    await logActivity("room_mode",
+      opts.fromAttendance
+        ?(mode==="out"?t("room_left"):t("room_entered"))
+        :t("room_activity_mode",{mode:t("room_mode_"+mode)}),
+      "","presence",me.id);
+    if(DEMO){const d=demoDB();activity=d.activity;}
+  }
+  return true;
+}
+function tickRoomWander(force=false){
+  if(!DEMO||!me)return null;
+  if(!force&&(document.hidden||currentView!=="room"))return null;
+  const mates=profiles.filter(p=>p.active!==false&&p.id!==me.id);
+  if(!mates.length)return null;
+  roomWanderStep+=1;
+  const person=mates[roomWanderStep%mates.length];
+  const cycle=["work","break","meeting","games","desk","away"];
+  const current=roomModeOf(person);
+  let next=cycle[(cycle.indexOf(current)+1+roomWanderStep)%cycle.length];
+  if(next===current)next=cycle[(cycle.indexOf(current)+1)%cycle.length];
+  const today=yangonDate(),spot=roomSpotFor(person,next);
+  const prev=presenceRow(person.id);
+  const row={user_id:person.id,mode:next,zone:ROOM_MODE_ZONE[next],
+    work_date:today,x:spot.x,y:spot.y,mode_since:nowISO(),
+    break_count:(Number(prev?.break_count)||0)+(next==="break"?1:0),
+    break_total_seconds:Number(prev?.break_total_seconds)||0,
+    work_total_seconds:Number(prev?.work_total_seconds)||0,
+    updated_at:nowISO()};
+  presenceRows=presenceRows.filter(r=>!(r.user_id===person.id&&r.work_date===today));
+  presenceRows.push(row);
+  const d=demoDB();
+  d.presence=(d.presence||[]).filter(r=>!(r.user_id===person.id&&r.work_date===today));
+  d.presence.push(row);demoSave(d);
+  renderRoom();renderRoomDashboard();
+  return {user_id:person.id,mode:next};
+}
+function startRoomLoops(){
+  if(!roomTimerInt)roomTimerInt=setInterval(()=>{
+    if(!document.hidden)updateRoomTimers();},1000);
+  if(DEMO&&!roomWanderInt)
+    roomWanderInt=setInterval(()=>tickRoomWander(false),16000);
+}
+window.Room={setRoomMode,tickRoomWander,renderRoom,roomModeOf,roomInOffice,
+  roomBreakStats,ROOM_MODES,
+  _state:()=>({presenceRows,roomAvatarPos,currentView})};
+
+
 function fillPriorityOptions(){
   const sel=$("tPriority"),cur=sel.value||"normal";
   sel.innerHTML=["low","normal","high","urgent"].map(v=>
@@ -3398,6 +3887,10 @@ function fillPriorityOptions(){
 }
 /* ---------------- UI BINDING ---------------- */
 function bindUI(){
+  document.querySelectorAll("[data-room-mode]").forEach(b=>
+    b.onclick=()=>setRoomMode(b.dataset.roomMode));
+  const roomCheckInBtn=$("roomCheckInBtn");
+  if(roomCheckInBtn)roomCheckInBtn.onclick=()=>showView("attendance");
   $("mainNav").querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>showView(b.dataset.view));
   $("navMoreBtn").onclick=openMoreSheet;
   document.querySelectorAll("#moreSheet [data-view]").forEach(b=>b.onclick=()=>{

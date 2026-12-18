@@ -703,3 +703,47 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   alter publication supabase_realtime add table public.content_calendar;
 exception when duplicate_object then null; end $$;
+
+-- Virtual Office Room presence: one row per person per Yangon work day.
+-- mode drives avatar zone (desk/work/break/meeting/games/away/out);
+-- x/y are scene percentages derived from mode + stable desk assignment.
+create table if not exists public.presence (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  work_date date not null default (now() at time zone 'Asia/Yangon')::date,
+  mode text not null default 'out'
+    check (mode in ('out','desk','work','break','meeting','games','away')),
+  zone text not null default 'entrance',
+  x numeric,
+  y numeric,
+  mode_since timestamptz not null default now(),
+  explicit_out boolean not null default false,
+  break_count int not null default 0 check (break_count >= 0),
+  break_total_seconds int not null default 0 check (break_total_seconds >= 0),
+  work_total_seconds int not null default 0 check (work_total_seconds >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, work_date)
+);
+create index if not exists idx_presence_work_date
+  on public.presence(work_date);
+drop trigger if exists trg_presence_touch on public.presence;
+create trigger trg_presence_touch before update on public.presence
+  for each row execute function public.touch_updated_at();
+alter table public.presence enable row level security;
+-- presence: whole team reads where everyone is; each person writes only
+-- their own row.
+drop policy if exists presence_select on public.presence;
+create policy presence_select on public.presence for select to authenticated
+  using (true);
+drop policy if exists presence_insert on public.presence;
+create policy presence_insert on public.presence for insert to authenticated
+  with check (user_id = auth.uid());
+drop policy if exists presence_update on public.presence;
+create policy presence_update on public.presence for update to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+drop policy if exists presence_delete on public.presence;
+create policy presence_delete on public.presence for delete to authenticated
+  using (user_id = auth.uid() or public.is_owner());
+do $$ begin
+  alter publication supabase_realtime add table public.presence;
+exception when duplicate_object then null; end $$;
