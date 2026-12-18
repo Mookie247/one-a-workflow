@@ -3296,3 +3296,281 @@ input:user-invalid,select:user-invalid,textarea:user-invalid{
   .room-plate:before,.room-plate:after{animation:none}
   .room-mode-btn{transition:none}
 }
+
+/* ===== MOBILE UI FIX (2026-12-18) — phone audit 360/390/430px =====
+   Final layer, mobile-only: desktop layout above is untouched. */
+@media(max-width:720px){
+  html,body{overflow-x:clip;max-width:100%}
+  body{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+  img,video,canvas,svg{max-width:100%}
+  .content,.main,.view,.panel,.dash-bento>*,.bento-clients,.bento-room{min-width:0}
+  p,strong,small,span,li,td,th,label{overflow-wrap:break-word}
+  .msg,.board-card-title,.final-note,.act-copy p,.report-list li,
+  .member-rows dd,.client-detail-title h2,.cal-list-copy strong{overflow-wrap:anywhere}
+
+  /* iOS: 16px inputs stop focus auto-zoom; 48px touch height */
+  input,select,textarea{font-size:16px;min-height:48px}
+  textarea{min-height:96px}
+  .search-box input,.chat-compose input{font-size:16px}
+  .btn,.btn.small-btn,.panel-action,.cal-mode-toggle button,
+  .client-tabs button,.difficulty-toggle button{min-height:44px}
+  .more-close,.room-card-close{width:44px;height:44px}
+  .wish-chip,.meme-template{min-height:44px}
+  .qc-check{min-height:48px}
+
+  /* demo banner + topbar: safe areas, no overlap, everything fits 360px */
+  .demo-banner{padding:calc(7px + env(safe-area-inset-top)) 12px 7px;
+    font-size:.8rem;line-height:1.45}
+  .topbar{padding:calc(9px + env(safe-area-inset-top)) 12px 9px;gap:8px}
+  .crumbs{flex:1 1 auto;min-width:0}
+  #pageTitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar-actions{flex:none;gap:6px}
+  .search-box{width:44px;flex:none}
+  .search-box:focus-within{width:min(168px,44vw)}
+  .icon-circle-btn,.top-avatar-btn{width:44px;height:44px;min-width:44px;flex:none}
+  .top-avatar-btn .small-avatar{width:36px;height:36px}
+  .top-logout{max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* bottom nav: exactly 5 items — Clients/Room live in More sheet */
+  .sidebar nav button[data-view="clients"],
+  .sidebar nav button[data-view="room"]{display:none}
+  .sidebar{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));
+    padding:6px;border-radius:24px}
+  .sidebar nav button{flex:1 1 0;min-width:0;min-height:56px;padding:5px 1px;
+    font-size:.66rem;line-height:1.3}
+  .sidebar nav button .nav-label{max-width:100%;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .main{padding:14px 12px calc(118px + env(safe-area-inset-bottom))}
+  .more-panel{max-height:calc(100dvh - 56px - env(safe-area-inset-top));
+    padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+  .more-row{min-height:54px}
+  .more-lang{flex-wrap:wrap}
+  .toast{bottom:calc(96px + env(safe-area-inset-bottom))}
+
+  /* view heads + toolbars wrap instead of squeezing */
+  .view-head{flex-wrap:wrap;align-items:flex-start;gap:10px}
+  .view-head>*{min-width:0}
+  .view-head .btn{flex:1 1 auto}
+  .toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px}
+  .toolbar>*{min-width:0;width:100%}
+  .toolbar input[type="search"],.toolbar .grow{grid-column:1/-1}
+
+  /* dashboard */
+  .hero-band{padding:20px 18px;border-radius:20px}
+  .hero-title{font-size:clamp(1.42rem,6.6vw,1.85rem);line-height:1.38}
+  .hero-meta{padding-right:56px;flex-wrap:wrap}
+  .hero-one{width:56px;height:56px;font-size:31px;right:14px;bottom:14px}
+  .cards{grid-template-columns:1fr 1fr;gap:10px}
+  .stat{min-height:108px;padding:14px}
+  .stat b{font-size:1.72rem}
+  .dash-bento{grid-template-columns:minmax(0,1fr);gap:12px}
+  .dash-bento>.panel{grid-column:1/-1;padding:16px;border-radius:18px}
+  .panel-head{flex-wrap:wrap;gap:10px}
+  .quick-actions{grid-template-columns:1fr 1fr;gap:8px}
+  .quick-tile{min-height:56px;padding:9px 11px;font-size:.86rem}
+  .dash-client-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .dash-client-stats span{padding:10px 9px;font-size:.76rem;line-height:1.45}
+  .dash-client-stats b{font-size:1.22rem}
+  .room-dash-strip{gap:12px}
+  .room-dash-meta{min-width:0;flex:1 1 150px}
+  .room-dash-open{width:100%}
+  .birthday-head{gap:11px}
+  .birthday-avatar .mini-avatar{width:48px;height:48px}
+  .birthday-head h3{font-size:1.08rem;line-height:1.45}
+  .birthday-composer .row{display:grid;grid-template-columns:1fr;gap:8px}
+  .birthday-composer .btn{width:100%}
+  .upcoming-row{gap:9px}
+  .upcoming-days{padding:3px 9px;font-size:.74rem}
+  .final-item{padding:13px}
+  .final-item-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  .final-item-actions .btn{width:100%}
+
+  /* board */
+  .board-shell{padding:15px 11px 4px;border-radius:20px}
+  .board-header-actions{width:100%;flex-wrap:wrap;gap:10px}
+  .board-header-actions .btn{flex:1 1 auto}
+  .board-filters{grid-template-columns:1fr 1fr}
+  .board{scroll-padding-inline:8px;padding-inline:8px}
+  .board-list{flex-basis:min(86vw,340px);width:min(86vw,340px);
+    max-height:calc(100dvh - 330px)}
+  .board-card{padding:12px}
+  .card-labels{flex-wrap:wrap;gap:5px}
+  .card-meta{flex-wrap:wrap;gap:6px}
+  .add-card-btn{min-height:44px}
+
+  /* chat */
+  .channels{padding:10px}
+  .channel-list{scroll-padding-inline:2px}
+  .channels .channel-btn{max-width:min(230px,72vw);min-height:52px}
+  .chat-main{padding:13px 11px 10px;min-height:0}
+  .chat-head{flex-wrap:wrap;gap:10px}
+  .chat-call-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  .messages{min-height:260px;max-height:48dvh;padding-inline:1px}
+  .msg{max-width:90%;padding:9px 11px;line-height:1.6}
+  .msg.has-images{max-width:95%}
+  .msg.sticker-msg .sticker-art{width:104px;height:104px}
+  .chat-compose{position:sticky;
+    bottom:calc(86px + env(safe-area-inset-bottom) + var(--kb,0px));
+    gap:6px;padding:6px}
+  .chat-compose input{min-width:0;flex:1}
+  .attach-btn,.meme-btn{width:44px;height:44px;flex:none}
+  #sendMsgBtn{min-height:46px;padding-inline:14px;flex:none}
+  .chat-preview-strip{overflow-x:auto;flex-wrap:nowrap;padding-bottom:4px}
+  .meme-picker{max-height:56dvh;overflow-y:auto;padding:13px}
+  .sticker-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+  .sticker-cell{min-height:76px;padding:7px 3px}
+  .sticker-art{width:50px;height:50px}
+  .lightbox{padding:calc(12px + env(safe-area-inset-top)) 10px
+    calc(12px + env(safe-area-inset-bottom))}
+  .lightbox-figure img{max-height:68dvh}
+  .lightbox-btn{width:46px;height:46px}
+  .lightbox-close{top:calc(10px + env(safe-area-inset-top));right:10px}
+
+  /* clients + calendar: grid fits the phone, no forced side-scroll */
+  .client-grid{grid-template-columns:minmax(0,1fr)}
+  .client-card{padding:16px}
+  .client-detail-head{padding:16px;gap:12px}
+  .client-avatar.large{width:58px;height:58px;border-radius:18px}
+  .client-detail-title{flex:1 1 160px}
+  .client-tabs{padding:13px 1px 11px;scroll-padding-inline:4px}
+  .client-form-panel,.cal-panel{padding:15px 13px}
+  .client-logo-row{gap:12px;padding:13px}
+  .asset-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .cal-toolbar{gap:10px}
+  .cal-month-nav h3{font-size:1.05rem}
+  .cal-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+  .cal-mode-toggle{grid-column:1/-1}
+  .cal-grid-wrap{overflow-x:visible}
+  .cal-grid{min-width:0;grid-template-columns:repeat(7,minmax(0,1fr))}
+  .cal-weekday{padding:7px 1px;font-size:.58rem;letter-spacing:.02em;text-align:center}
+  .cal-cell{min-height:66px;padding:4px 3px}
+  .cal-daynum{width:21px;height:21px;font-size:.76rem}
+  .cal-cell-entries{gap:3px;margin-top:4px}
+  .cal-chip{min-height:22px;padding:2px 4px;font-size:.6rem;border-radius:6px}
+  .cal-chip b{display:none}
+  .cal-more{padding:2px 3px;font-size:.66rem;min-height:24px}
+  .cal-list-row{gap:10px;padding:12px}
+  .cal-list-date{min-width:62px;padding:7px 5px}
+  .cal-list-copy{flex:1 1 150px}
+  .cal-list-row .cal-status-chip{margin-left:auto}
+
+  /* room */
+  .room-page-head{align-items:stretch}
+  .room-presence-summary{width:100%;justify-content:center;flex-wrap:wrap}
+  .room-mode-buttons{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .room-mode-btn{min-height:56px;font-size:.84rem;line-height:1.4;padding:7px 4px}
+  .office-scene-wrap{overflow-x:auto;scroll-snap-type:x proximity;
+    -webkit-overflow-scrolling:touch}
+  .office-scene{min-width:580px;min-height:420px}
+  .room-avatar-name{max-width:68px}
+  .room-lists{grid-template-columns:minmax(0,1fr)}
+  .room-person-row{min-height:52px}
+
+  /* games */
+  .arcade{padding:18px 14px;border-radius:20px}
+  .arcade-head h2{font-size:1.45rem;line-height:1.35}
+  .game-cards{grid-template-columns:minmax(0,1fr);gap:11px}
+  .arcade .game-card{min-height:176px;padding:18px}
+  .game-room{padding:12px 8px;border-radius:20px;min-height:0}
+  .room-head{gap:8px}
+  .room-title-box{min-width:0;flex:1 1 140px}
+  .game-scene{padding:12px 8px;border-radius:18px}
+  .scene-head{flex-direction:column;gap:8px}
+  .felt-table{min-height:520px;border-width:8px;border-radius:120px;margin:0}
+  .seat-plate{max-width:34vw;padding:4px 8px 4px 4px}
+  .seat-meta b{font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .seat-meta small{font-size:.64rem;white-space:nowrap}
+  .table-centre{max-width:66%}
+  .uno-hand{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .chess{width:min(480px,100%)}
+  .chess-frame{grid-template-columns:17px minmax(0,1fr);padding:6px 6px 2px 1px}
+  .scene-controls{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  .scene-controls .table-btn,.scene-controls .btn{width:100%;min-height:46px}
+  .score-corner{grid-column:1/-1}
+
+  /* attendance / activity / team / panels */
+  .att-panel{padding:20px 15px}
+  .clock{font-size:clamp(2rem,11vw,2.7rem)}
+  .att-actions{display:grid;grid-template-columns:1fr;gap:9px}
+  .att-actions .btn{width:100%}
+  .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .data-table{min-width:560px}
+  .data-table th:first-child,.data-table td:first-child{
+    position:sticky;left:0;background:var(--card-solid);z-index:1}
+  .team-table{min-width:0}
+  .team-table td:first-child{position:static;background:transparent}
+  .act{padding:11px 2px}
+
+  /* modals / sheets / panels */
+  .modal{align-items:end;padding:0}
+  .modal-card{width:100%;max-height:calc(100dvh - env(safe-area-inset-top) - 8px);
+    overflow-y:auto;border-radius:24px 24px 0 0;
+    padding:20px 16px calc(18px + env(safe-area-inset-bottom))}
+  .card-modal,.profile-modal,.report-modal,.calendar-modal{padding:0}
+  .card-modal-head{position:sticky;top:0;z-index:3;padding:16px 16px 12px}
+  .card-modal-main,.card-modal-side{padding:15px 16px}
+  .card-modal-actions{position:sticky;bottom:0;padding:10px 0 2px;
+    background:linear-gradient(180deg,transparent,rgba(20,16,13,.96) 34%)}
+  .profile-form,.member-profile-body,.calendar-form{padding:16px}
+  .profile-grid,.client-form-grid,.form-grid{grid-template-columns:minmax(0,1fr)}
+  .profile-actions,.report-actions,.calendar-actions{
+    display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .profile-actions .btn,.report-actions .btn,.calendar-actions .btn{width:100%}
+  .report-body{padding:15px 16px}
+  .report-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .report-people{grid-template-columns:minmax(0,1fr)}
+  .notif-panel{left:8px;right:8px;width:auto;
+    top:calc(66px + env(safe-area-inset-top));
+    max-height:calc(100dvh - 176px - env(safe-area-inset-top))}
+  .login-wrap{padding:calc(18px + env(safe-area-inset-top)) 14px
+    calc(18px + env(safe-area-inset-bottom))}
+  .login-card{padding:26px 20px;border-radius:24px}
+  .login-lang{top:calc(12px + env(safe-area-inset-top));right:12px}
+}
+@media(max-width:430px){
+  .main{padding-inline:11px}
+  .hero-meta{padding-right:50px}
+  .quick-tile{font-size:.84rem}
+  .board-list{flex-basis:min(87vw,340px);width:min(87vw,340px)}
+  .room-mode-buttons{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cal-cell{min-height:60px}
+  .dash-client-stats span{font-size:.72rem;padding:9px 7px}
+}
+@media(max-width:360px){
+  .cards{gap:8px}
+  .stat{padding:12px;min-height:100px}
+  .stat b{font-size:1.5rem}
+  .quick-actions{grid-template-columns:1fr 1fr}
+  .quick-tile{font-size:.8rem;padding-inline:9px}
+  .sidebar nav button{font-size:.62rem}
+  .search-box:focus-within{width:132px}
+  .hero-title{font-size:1.34rem}
+  .hero-meta{padding-right:44px}
+  .hero-one{width:48px;height:48px;font-size:27px}
+  .dash-client-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .room-mode-btn{font-size:.78rem}
+  .cal-chip{font-size:.56rem}
+  .msg{max-width:92%}
+  #sendMsgBtn{padding-inline:11px}
+}
+/* landscape phones: short screens keep nav/sheets usable */
+@media(max-width:920px) and (max-height:500px) and (orientation:landscape){
+  .topbar{min-height:54px;padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:6px}
+  .sidebar{left:50%;right:auto;transform:translateX(-50%);width:min(560px,96vw);
+    bottom:calc(6px + env(safe-area-inset-bottom));padding:4px}
+  .sidebar nav button{min-height:48px;font-size:.64rem}
+  .sidebar nav button svg{width:19px;height:19px}
+  .main{padding-top:10px;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+  .hero-band{padding:16px 18px}
+  .hero-title{font-size:1.4rem}
+  .modal-card{max-height:calc(100dvh - env(safe-area-inset-top))}
+  .more-panel{max-height:calc(100dvh - 40px)}
+  .messages{max-height:38dvh;min-height:180px}
+  .meme-picker{max-height:52dvh}
+  .notif-panel{max-height:calc(100dvh - 130px)}
+  .felt-table{min-height:460px}
+  .office-scene{min-height:380px}
+}
+@media(max-width:720px) and (prefers-reduced-motion:reduce){
+  .sidebar nav button.active{transform:none}
+}

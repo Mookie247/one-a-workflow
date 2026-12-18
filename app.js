@@ -4103,6 +4103,19 @@ function bindUI(){
   /* Games are entered one at a time from the lounge cards (enterGame). */
 }
 document.addEventListener("DOMContentLoaded",async()=>{
+  /* Mobile keyboard: lift the sticky chat composer above the keyboard. */
+  try{
+    const vv=window.visualViewport;
+    if(vv){
+      const syncKeyboard=()=>{
+        const kb=Math.max(0,window.innerHeight-vv.height-vv.offsetTop);
+        document.documentElement.style.setProperty("--kb",(kb>60?kb:0)+"px");
+      };
+      vv.addEventListener("resize",syncKeyboard);
+      vv.addEventListener("scroll",syncKeyboard);
+      syncKeyboard();
+    }
+  }catch(e){console.error(e);}
   try{registerServiceWorker();}catch(e){console.error(e);}
   try{applyI18n();}catch(e){console.error(e);}
   try{fillPriorityOptions();}catch(e){console.error(e);}
